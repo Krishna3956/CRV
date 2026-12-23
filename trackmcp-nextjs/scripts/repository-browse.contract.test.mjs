@@ -65,8 +65,29 @@ test("search reports the catalog-wide match count and pages through all of it", 
 
 test("the browse view searches the whole catalog on the server and pages the results", () => {
   assert.match(browse, /const SEARCH_PAGE_SIZE = 24/);
-  assert.match(browse, /searchToolsAction\(term, SEARCH_PAGE_SIZE, 0\)/);
-  assert.match(browse, /searchToolsAction\(q, SEARCH_PAGE_SIZE, nextOffset\)/);
+  // The action now runs through searchWithRetry, which bounds it and retries once.
+  assert.match(browse, /searchWithRetry\(term, SEARCH_PAGE_SIZE, 0\)/);
+  assert.match(browse, /searchWithRetry\(q, SEARCH_PAGE_SIZE, nextOffset\)/);
   assert.match(browse, /const serverSearchActive = q\.length >= 2 && search\.query === q/);
   assert.doesNotMatch(browse, /searchToolsAction\(input, 500\)/);
+});
+
+test("a stalled search call has a deadline, one retry and a visible error state", () => {
+  // A server action with no bound left the loading skeleton up forever: the
+  // request never settled, so no error branch ran and only a reload recovered.
+  assert.match(browse, /const SEARCH_TIMEOUT_MS = 6000/);
+  assert.match(browse, /const SEARCH_ATTEMPTS = 2/);
+  assert.match(browse, /function withSearchDeadline<T>\(work: Promise<T>, ms: number\): Promise<T>/);
+  assert.match(browse, /async function searchWithRetry\(term: string, limit: number, offset: number\)/);
+  assert.match(browse, /searchWithRetry\(term, SEARCH_PAGE_SIZE, 0\)/);
+  assert.match(browse, /searchWithRetry\(q, SEARCH_PAGE_SIZE, nextOffset\)/);
+  assert.match(browse, /Search is temporarily unavailable/);
+  assert.match(browse, /onClick=\{\(\) => void retrySearch\(\)\}/);
+  assert.match(browse, /const searchFailed = search\.failed && q\.length >= 2/);
+  assert.doesNotMatch(browse, /await searchToolsAction\(/);
+});
+
+test("a backend search error throws instead of being painted as no matches", () => {
+  assert.doesNotMatch(queries, /error\) return \{ items: \[\], total: 0 \};/);
+  assert.match(queries, /throw new Error\("repository search failed"\)/);
 });
