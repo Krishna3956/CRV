@@ -15,6 +15,18 @@ const nextConfig: NextConfig = {
     root: path.resolve(__dirname),
   },
   allowedDevOrigins: ["127.0.0.1", "localhost"],
+  // Cloudflare proxies the public hosts to the App Runner service, so the
+  // request Next.js receives carries `x-forwarded-host` for the
+  // *.awsapprunner.com origin while the browser sends the public host in
+  // `Origin`. Next's Server Action CSRF check compares those two and aborts
+  // every action with a 500 when they differ, which silently broke the
+  // directory search and category filter (both are server actions). These are
+  // the hosts this site is served on, not extra origins.
+  experimental: {
+    serverActions: {
+      allowedOrigins: ["trackmcp.com", "www.trackmcp.com", "app.trackmcp.com"],
+    },
+  },
   async redirects() {
     return [
       // Legacy MCP-directory URLs → new repository home
