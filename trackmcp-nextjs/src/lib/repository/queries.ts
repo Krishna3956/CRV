@@ -198,7 +198,12 @@ export async function searchToolsQuery(query: string, limit = 60, offset = 0): P
       .ilike("description", pattern)
       .not("repo_name", "ilike", pattern),
   ]);
-  if (nameCountResult.error || descriptionCountResult.error) return { items: [], total: 0 };
+  if (nameCountResult.error || descriptionCountResult.error) {
+    // A backend error must never be returned as an empty page: the client cannot
+    // tell "no matches" from "search failed", so a transient Supabase error used
+    // to be painted as "No tools found" and a real tool looked absent.
+    throw new Error("repository search failed");
+  }
   const nameCount = nameCountResult.count || 0;
   const descriptionCount = descriptionCountResult.count || 0;
 

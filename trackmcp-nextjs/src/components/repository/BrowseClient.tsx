@@ -6,6 +6,7 @@ import { Package, ChevronDown, ArrowRight } from "lucide-react";
 import type { McpTool } from "@/lib/repository/types";
 import { normalizeCategory } from "@/lib/repository/types";
 import { searchToolsAction, toolsByCategoryAction } from "@/lib/repository/actions";
+import type { ToolSearchResult } from "@/lib/repository/queries";
 import { SearchBar } from "./SearchBar";
 import { FilterBar } from "./FilterBar";
 import { CategoryFilter } from "./CategoryFilter";
@@ -20,6 +21,41 @@ import { EarlyAccessButton } from "@/components/EarlyAccessButton";
 
 // One page of catalog-wide search results at a time.
 const SEARCH_PAGE_SIZE = 24;
+
+// A search request gets a deadline and a single retry. Nothing used to bound
+// the server action, so a stalled Supabase query left the loading skeleton up
+// indefinitely: the request never settled, so no error branch ever ran, and the
+// only way out was a reload.
+const SEARCH_TIMEOUT_MS = 6000;
+const SEARCH_ATTEMPTS = 2;
+
+function withSearchDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("repository search timed out")), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function searchWithRetry(term: string, limit: number, offset: number): Promise<ToolSearchResult> {
+  let lastError: unknown = new Error("repository search failed");
+  for (let attempt = 0; attempt < SEARCH_ATTEMPTS; attempt += 1) {
+    try {
+      return await withSearchDeadline(searchToolsAction(term, limit, offset), SEARCH_TIMEOUT_MS);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
 
 type SearchState = {
   query: string;
@@ -76,7 +112,7 @@ export function BrowseClient({
     const t = setTimeout(async () => {
       setSearch((prev) => ({ ...prev, loading: true }));
       try {
-        const result = await searchToolsAction(term, SEARCH_PAGE_SIZE, 0);
+        const result = await searchWithRetry(term, SEARCH_PAGE_SIZE, 0);
         if (cancelled) return;
         setSearch({
           query: term.toLowerCase(),
@@ -157,6 +193,7 @@ export function BrowseClient({
   }, [serverSearchActive, search.items, category]);
 
   const matches = serverSearchActive ? serverMatches : localMatches;
+  const searchFailed = search.failed && q.length >= 2;
 
   // Trending is a directory-wide property, not a property of whichever
   // search/category slice happens to be loaded in the browser.
@@ -180,12 +217,34 @@ export function BrowseClient({
       ? categoryTotal
       : totalCount;
 
+  // Shown instead of an endless skeleton when the search call runs out of
+  // attempts: the visitor gets a real error and a way to try again.
+  const retrySearch = async () => {
+    const term = input.trim();
+    if (term.length < 2) return;
+    setSearch((prev) => ({ ...prev, loading: true, failed: false }));
+    try {
+      const result = await searchWithRetry(term, SEARCH_PAGE_SIZE, 0);
+      setSearch({
+        query: term.toLowerCase(),
+        items: result.items,
+        total: result.total,
+        nextOffset: SEARCH_PAGE_SIZE,
+        loading: false,
+        exhausted: result.items.length === 0,
+        failed: false,
+      });
+    } catch {
+      setSearch({ query: "", items: [], total: 0, nextOffset: 0, loading: false, exhausted: true, failed: true });
+    }
+  };
+
   const revealMore = async () => {
     if (q && serverSearchActive) {
       const nextOffset = search.nextOffset;
       setSearch((current) => ({ ...current, loading: true }));
       try {
-        const result = await searchToolsAction(q, SEARCH_PAGE_SIZE, nextOffset);
+        const result = await searchWithRetry(q, SEARCH_PAGE_SIZE, nextOffset);
         setSearch((current) => {
           const ids = new Set(current.items.map((t) => t.id));
           return {
@@ -307,14 +366,25 @@ export function BrowseClient({
           </div>
         </div>
 
-        {search.failed && q.length >= 2 && (
-          <p className="mb-4 text-[12.5px] text-muted">
-            Search is temporarily unavailable, so these are matches from the most popular servers only. Try
-            again in a moment.
-          </p>
+        {searchFailed && (
+          <div className="mb-6 rounded-2xl border border-line bg-mist px-6 py-8 text-center">
+            <h3 className="text-[18px] font-medium text-ink">Search is temporarily unavailable</h3>
+            <p className="mx-auto mt-2 max-w-md text-[14.5px] text-muted">
+              {matches.length > 0
+                ? "Directory search could not be reached, so these are matches from the most popular servers only."
+                : "Directory search could not be reached. Nothing is wrong with the tool you are looking for."}
+            </p>
+            <button
+              type="button"
+              onClick={() => void retrySearch()}
+              className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-white px-5 py-2.5 text-[14px] font-medium text-ink shadow-sm transition-colors hover:bg-paper"
+            >
+              Try again
+            </button>
+          </div>
         )}
 
-        {(search.loading || loadingCat) && matches.length === 0 ? (
+        {searchFailed && matches.length === 0 ? null : (search.loading || loadingCat) && matches.length === 0 ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-40 animate-pulse rounded-2xl bg-mist" />
