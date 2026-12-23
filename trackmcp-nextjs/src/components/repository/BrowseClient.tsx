@@ -15,7 +15,21 @@ import { EarlyAccessButton } from "@/components/EarlyAccessButton";
 
 /* Browse view for the MCP directory: search, category, sort, and "Reveal more"
    pagination — ported from the live home-client, restyled to TrackMCP. Initial
-   tools are server-rendered (SEO); search + category fetch more on demand. */
+   tools are server-rendered (SEO); search runs against the whole catalog on the
+   server and category rows are fetched on demand. */
+
+// One page of catalog-wide search results at a time.
+const SEARCH_PAGE_SIZE = 24;
+
+type SearchState = {
+  query: string;
+  items: McpTool[];
+  total: number;
+  nextOffset: number;
+  loading: boolean;
+  exhausted: boolean;
+  failed: boolean;
+};
 
 export function BrowseClient({
   initialTools,
@@ -35,28 +49,47 @@ export function BrowseClient({
   const [category, setCategory] = useState("all");
   const [visible, setVisible] = useState(12);
   const [tools, setTools] = useState<McpTool[]>(initialTools);
-  const [loadingSearch, setLoadingSearch] = useState(false);
+  const [search, setSearch] = useState<SearchState>({
+    query: "",
+    items: [],
+    total: 0,
+    nextOffset: 0,
+    loading: false,
+    exhausted: false,
+    failed: false,
+  });
   const [loadingCat, setLoadingCat] = useState(false);
   const [categoryLoadedCount, setCategoryLoadedCount] = useState(0);
   const [categoryExhausted, setCategoryExhausted] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
 
-  // The grid filters instantly off `input`; this debounced fetch just pulls in
-  // matches that aren't in the initially loaded set (top tools by stars).
+  // Search covers the whole catalog: the page itself only ships a popularity
+  // snapshot for first paint and SEO, so filtering just that snapshot hid most
+  // of the directory. The snapshot still filters instantly while a query is in
+  // flight, and the catalog-wide answer replaces it when it lands.
   useEffect(() => {
-    if (input.trim().length < 2) return;
+    const term = input.trim();
+    // Short queries are answered from the shipped snapshot; `serverSearchActive`
+    // already ignores whatever the last server answer was.
+    if (term.length < 2) return;
     let cancelled = false;
     const t = setTimeout(async () => {
-      setLoadingSearch(true);
+      setSearch((prev) => ({ ...prev, loading: true }));
       try {
-        const results = await searchToolsAction(input, 500);
+        const result = await searchToolsAction(term, SEARCH_PAGE_SIZE, 0);
         if (cancelled) return;
-        setTools((prev) => {
-          const ids = new Set(prev.map((x) => x.id));
-          return [...prev, ...results.filter((x) => !ids.has(x.id))];
+        setSearch({
+          query: term.toLowerCase(),
+          items: result.items,
+          total: result.total,
+          nextOffset: SEARCH_PAGE_SIZE,
+          loading: false,
+          exhausted: result.items.length === 0,
+          failed: false,
         });
-      } finally {
-        if (!cancelled) setLoadingSearch(false);
+      } catch {
+        if (cancelled) return;
+        setSearch({ query: "", items: [], total: 0, nextOffset: 0, loading: false, exhausted: true, failed: true });
       }
     }, 300);
     return () => {
@@ -93,7 +126,9 @@ export function BrowseClient({
   }, [category]);
 
   const q = input.trim().toLowerCase();
-  const filtered = useMemo(() => {
+
+  // Instant feedback from the snapshot that shipped with the page.
+  const localMatches = useMemo(() => {
     return tools
       .filter((t) => t.repo_name && t.github_url)
       .filter((t) => (category === "all" ? true : normalizeCategory(t.category) === category))
@@ -112,6 +147,17 @@ export function BrowseClient({
       });
   }, [tools, q, category, sortBy]);
 
+  // Catalog-wide answer for the query currently typed, once the server has it.
+  const serverSearchActive = q.length >= 2 && search.query === q;
+  const serverMatches = useMemo(() => {
+    if (!serverSearchActive) return [];
+    return search.items
+      .filter((t) => t.repo_name && t.github_url)
+      .filter((t) => (category === "all" ? true : normalizeCategory(t.category) === category));
+  }, [serverSearchActive, search.items, category]);
+
+  const matches = serverSearchActive ? serverMatches : localMatches;
+
   // Trending is a directory-wide property, not a property of whichever
   // search/category slice happens to be loaded in the browser.
   const trending = useMemo(
@@ -119,18 +165,45 @@ export function BrowseClient({
     [initialTools, trendingToolIds],
   );
 
-  const displayed = q ? filtered : filtered.slice(0, visible);
+  const displayed = q ? matches : matches.slice(0, visible);
   const categoryTotal = category === "all" ? 0 : categoryCounts[category] ?? categoryLoadedCount;
-  const hasMore = !q && (
-    visible < filtered.length ||
-    (category !== "all" && !categoryExhausted && categoryLoadedCount < categoryTotal + (categoryCounts[category] === undefined ? 1 : 0))
-  );
+  const hasMore = q
+    ? serverSearchActive && !search.exhausted && search.items.length < search.total
+    : visible < matches.length ||
+      (category !== "all" && !categoryExhausted && categoryLoadedCount < categoryTotal + (categoryCounts[category] === undefined ? 1 : 0));
   const activeFilters = (category !== "all" ? 1 : 0) + (q ? 1 : 0);
-  const availableLabel = q ? filtered.length : category !== "all" ? categoryTotal : totalCount;
+  const availableLabel = q
+    ? serverSearchActive
+      ? search.total
+      : localMatches.length
+    : category !== "all"
+      ? categoryTotal
+      : totalCount;
 
   const revealMore = async () => {
+    if (q && serverSearchActive) {
+      const nextOffset = search.nextOffset;
+      setSearch((current) => ({ ...current, loading: true }));
+      try {
+        const result = await searchToolsAction(q, SEARCH_PAGE_SIZE, nextOffset);
+        setSearch((current) => {
+          const ids = new Set(current.items.map((t) => t.id));
+          return {
+            ...current,
+            items: [...current.items, ...result.items.filter((t) => !ids.has(t.id))],
+            total: result.total,
+            nextOffset: nextOffset + SEARCH_PAGE_SIZE,
+            loading: false,
+            exhausted: result.items.length === 0,
+          };
+        });
+      } catch {
+        setSearch((current) => ({ ...current, loading: false, exhausted: true, failed: true }));
+      }
+      return;
+    }
     const categoryTotalKnown = categoryCounts[category] !== undefined;
-    if (category !== "all" && visible >= filtered.length && !categoryExhausted && (!categoryTotalKnown || categoryLoadedCount < categoryTotal)) {
+    if (category !== "all" && visible >= matches.length && !categoryExhausted && (!categoryTotalKnown || categoryLoadedCount < categoryTotal)) {
       setLoadingCat(true);
       try {
         const rows = await toolsByCategoryAction(category, 500, categoryLoadedCount);
@@ -212,6 +285,9 @@ export function BrowseClient({
             <p className="text-[18px] font-semibold text-ink">
               {activeFilters ? `${availableLabel.toLocaleString()} matching` : "MCP servers and tools"}
             </p>
+            {serverSearchActive && search.loading && (
+              <span className="text-[12.5px] text-muted">Searching…</span>
+            )}
             {activeFilters > 0 && (
               <button
                 type="button"
@@ -231,13 +307,20 @@ export function BrowseClient({
           </div>
         </div>
 
-        {(loadingSearch || loadingCat) && filtered.length === 0 ? (
+        {search.failed && q.length >= 2 && (
+          <p className="mb-4 text-[12.5px] text-muted">
+            Search is temporarily unavailable, so these are matches from the most popular servers only. Try
+            again in a moment.
+          </p>
+        )}
+
+        {(search.loading || loadingCat) && matches.length === 0 ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-40 animate-pulse rounded-2xl bg-mist" />
             ))}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : matches.length === 0 ? (
           <div className="py-24 text-center">
             <span className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-full bg-mist text-faint">
               <Package className="h-7 w-7" />
