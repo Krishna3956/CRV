@@ -6,6 +6,7 @@ const root = new URL("../", import.meta.url);
 const nav = await readFile(new URL("src/components/Nav.tsx", root), "utf8");
 const browse = await readFile(new URL("src/components/repository/BrowseClient.tsx", root), "utf8");
 const queries = await readFile(new URL("src/lib/repository/queries.ts", root), "utf8");
+const config = await readFile(new URL("next.config.ts", root), "utf8");
 const repositoryPage = await readFile(new URL("src/app/repository/page.tsx", root), "utf8");
 
 test("repository navigation exposes Browse all instead of navigating on the parent click", () => {
@@ -34,4 +35,38 @@ test("browse uses the full category count and paginates category rows", () => {
 test("search has a dedicated repo-name query for newly submitted rows", () => {
   assert.match(queries, /\.ilike\("repo_name", pattern\)/);
   assert.match(queries, /const merged = new Map<string, McpTool>\(\)/);
+});
+
+test("server actions trust the public hosts that front the App Runner origin", () => {
+  // Cloudflare forwards trackmcp.com to App Runner, so `x-forwarded-host` is the
+  // *.awsapprunner.com host while browsers send the public host in `Origin`.
+  // Without these allowed origins Next aborts every Server Action with a 500.
+  assert.match(config, /experimental: \{/);
+  assert.match(config, /serverActions: \{/);
+  assert.match(config, /allowedOrigins: \["trackmcp\.com", "www\.trackmcp\.com", "app\.trackmcp\.com"\]/);
+});
+
+test("search matches names and descriptions across the whole catalog, never github_url", () => {
+  // Every row's github_url contains "github.com", so matching it made a term
+  // like "github" match the entire catalog and hide the real matches.
+  assert.doesNotMatch(queries, /github_url\.ilike/);
+  assert.match(queries, /\.ilike\("repo_name", pattern\)/);
+  assert.match(queries, /\.ilike\("description", pattern\)/);
+  assert.match(queries, /total: nameCount \+ descriptionCount/);
+});
+
+test("search reports the catalog-wide match count and pages through all of it", () => {
+  assert.match(queries, /searchToolsQuery\(query: string, limit = 60, offset = 0\): Promise<ToolSearchResult>/);
+  assert.match(queries, /count: "exact", head: true/);
+  assert.match(queries, /\.not\("repo_name", "ilike", pattern\)/);
+  assert.match(queries, /\.range\(nameStart, nameStart \+ nameSize - 1\)/);
+  assert.match(queries, /\.range\(descriptionStart, descriptionStart \+ descriptionSize - 1\)/);
+});
+
+test("the browse view searches the whole catalog on the server and pages the results", () => {
+  assert.match(browse, /const SEARCH_PAGE_SIZE = 24/);
+  assert.match(browse, /searchToolsAction\(term, SEARCH_PAGE_SIZE, 0\)/);
+  assert.match(browse, /searchToolsAction\(q, SEARCH_PAGE_SIZE, nextOffset\)/);
+  assert.match(browse, /const serverSearchActive = q\.length >= 2 && search\.query === q/);
+  assert.doesNotMatch(browse, /searchToolsAction\(input, 500\)/);
 });

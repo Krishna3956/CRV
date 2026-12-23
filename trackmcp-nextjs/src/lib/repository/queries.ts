@@ -150,41 +150,92 @@ export async function getToolsByCategory(category: string, limit = 300, offset =
   return matches.slice(0, limit);
 }
 
-export async function searchToolsQuery(query: string, limit = 200): Promise<McpTool[]> {
+export type ToolSearchResult = { items: McpTool[]; total: number };
+
+const SEARCH_STATUSES = ["approved", "pending"];
+
+/**
+ * Directory search over the whole catalog.
+ *
+ * Two things used to keep this inside a popularity snapshot:
+ *  - `github_url` was part of the match, and every row's github_url contains
+ *    "github.com", so a term like "github" (or "com") matched the entire
+ *    catalog and drowned the real matches.
+ *  - only one popularity-ordered page was read, so broad terms were truncated
+ *    and nothing could be paged past the first slice.
+ *
+ * Results are ranked in two tiers and paged with an offset: repositories whose
+ * name matches come first (most starred first), then repositories that only
+ * mention the term in their description. `total` is the catalog-wide match
+ * count so the directory can say how many matches exist and page through all
+ * of them.
+ */
+export async function searchToolsQuery(query: string, limit = 60, offset = 0): Promise<ToolSearchResult> {
   // Search must reflect a just-submitted row even when the repository page was
   // previously rendered from a cached snapshot.
   unstable_noStore();
   const supabase = getSupabase();
-  if (!supabase || !query.trim()) return [];
-  const escapedQuery = query.trim().replaceAll("%", "\\%").replaceAll("_", "\\_");
+  const trimmed = query.trim();
+  if (!supabase || !trimmed || !Number.isInteger(limit) || limit < 1 || !Number.isInteger(offset) || offset < 0) {
+    return { items: [], total: 0 };
+  }
+  const pageSize = Math.min(limit, 100);
+  const escapedQuery = trimmed.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
   const pattern = `%${escapedQuery}%`;
-  // Keep a dedicated repo-name query alongside the broad OR query. This avoids
-  // losing exact directory matches when a PostgREST OR expression contains a
-  // nullable description or a newly inserted row that is not in the initial
-  // popularity snapshot.
-  const [repoResult, broadResult] = await Promise.all([
+
+  // Counts first: they decide how a requested page splits between the two
+  // tiers, and they are what the directory reports as the match total.
+  const [nameCountResult, descriptionCountResult] = await Promise.all([
     supabase
       .from("mcp_tools")
-      .select(FIELDS)
-      .in("status", ["approved", "pending"])
-      .ilike("repo_name", pattern)
-      .order("stars", { ascending: false, nullsFirst: false })
-      .order("id", { ascending: true })
-      .limit(limit),
+      .select("id", { count: "exact", head: true })
+      .in("status", SEARCH_STATUSES)
+      .ilike("repo_name", pattern),
     supabase
       .from("mcp_tools")
-      .select(FIELDS)
-      .in("status", ["approved", "pending"])
-      .or(`repo_name.ilike.${pattern},description.ilike.${pattern},github_url.ilike.${pattern}`)
-      .order("stars", { ascending: false, nullsFirst: false })
-      .order("id", { ascending: true })
-      .limit(limit),
+      .select("id", { count: "exact", head: true })
+      .in("status", SEARCH_STATUSES)
+      .ilike("description", pattern)
+      .not("repo_name", "ilike", pattern),
+  ]);
+  if (nameCountResult.error || descriptionCountResult.error) return { items: [], total: 0 };
+  const nameCount = nameCountResult.count || 0;
+  const descriptionCount = descriptionCountResult.count || 0;
+
+  const nameStart = Math.min(offset, nameCount);
+  const nameSize = Math.max(0, Math.min(pageSize, nameCount - nameStart));
+  const descriptionStart = Math.max(0, offset - nameCount);
+  const descriptionSize = Math.max(0, Math.min(pageSize - nameSize, descriptionCount - descriptionStart));
+
+  const emptyPage: { data: McpTool[]; error: null } = { data: [], error: null };
+  const [namePage, descriptionPage] = await Promise.all([
+    nameSize > 0
+      ? supabase
+          .from("mcp_tools")
+          .select(FIELDS)
+          .in("status", SEARCH_STATUSES)
+          .ilike("repo_name", pattern)
+          .order("stars", { ascending: false, nullsFirst: false })
+          .order("id", { ascending: true })
+          .range(nameStart, nameStart + nameSize - 1)
+      : Promise.resolve(emptyPage),
+    descriptionSize > 0
+      ? supabase
+          .from("mcp_tools")
+          .select(FIELDS)
+          .in("status", SEARCH_STATUSES)
+          .ilike("description", pattern)
+          .not("repo_name", "ilike", pattern)
+          .order("stars", { ascending: false, nullsFirst: false })
+          .order("id", { ascending: true })
+          .range(descriptionStart, descriptionStart + descriptionSize - 1)
+      : Promise.resolve(emptyPage),
   ]);
   const merged = new Map<string, McpTool>();
-  for (const row of [...((repoResult.data as McpTool[]) || []), ...((broadResult.data as McpTool[]) || [])]) {
+  for (const row of [...((namePage.data as McpTool[]) || []), ...((descriptionPage.data as McpTool[]) || [])]) {
     if (!merged.has(row.id)) merged.set(row.id, row);
   }
-  return withDisplayCategories(keep([...merged.values()]).sort((a, b) => (b.stars || 0) - (a.stars || 0) || a.id.localeCompare(b.id)).slice(0, limit));
+  return { items: withDisplayCategories(keep([...merged.values()])), total: nameCount + descriptionCount };
 }
 
 // Keep each generated shard comfortably below the protocol ceiling and small
