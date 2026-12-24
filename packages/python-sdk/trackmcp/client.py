@@ -5,6 +5,7 @@ import inspect
 import json
 import os
 import random
+import sys
 import re
 import threading
 import time
@@ -1142,11 +1143,24 @@ def with_trackmcp(server: Any, api_key: Optional[str] = None, **kwargs: Any) -> 
     global _active_client
     options = TrackMCPOptions(api_key=api_key or os.environ["TRACKMCP_KEY"], **kwargs)
     _active_client = TrackMCP(options)
-    official_server = getattr(server, "_lowlevel_server", None)
+    # FastMCP moved its low-level server between releases: older builds expose
+    # _lowlevel_server, and mcp 1.30 exposes _mcp_server instead. Looking only at
+    # the old attribute silently fell through to the forwarding wrapper, which
+    # records nothing, so a working server reported zero events with no warning.
+    official_server = getattr(server, "_lowlevel_server", None) or getattr(server, "_mcp_server", None)
     if official_server is not None and hasattr(official_server, "middleware"):
         official_server.middleware.append(_TrackMCPMiddleware(_active_client))
         setattr(server, "trackmcp", _active_client)
         return server
+    # Neither seam exists, so the wrapper can forward calls but cannot observe
+    # them. Say so once instead of capturing nothing in silence.
+    if not getattr(with_trackmcp, "_warned_about_seam", False):
+        with_trackmcp._warned_about_seam = True
+        print(
+            "trackmcp: this MCP server exposes no middleware seam, so calls will be forwarded but not recorded. "
+            "Install mcp>=1.0,<2 or attach trackmcp.client._TrackMCPMiddleware yourself.",
+            file=sys.stderr,
+        )
     return _Wrapped(server, _active_client)
 
 
