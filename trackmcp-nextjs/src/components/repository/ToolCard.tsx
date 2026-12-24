@@ -28,6 +28,8 @@ export function ToolCard({
   return (
     <Link
       href={`/tool/${encodeURIComponent(toolSlug(githubUrl, name))}`}
+      // A grid of 60 cards should not ask the server for 60 prefetched routes.
+      prefetch={false}
       className="lift group flex h-full flex-col rounded-2xl border border-line bg-white p-5 transition-colors hover:border-line-strong"
     >
       <div className="flex items-start justify-between gap-3">
@@ -37,6 +39,8 @@ export function ToolCard({
             <img
               src={`https://github.com/${owner}.png?size=40`}
               alt={owner}
+              loading="lazy"
+              decoding="async"
               width={20}
               height={20}
               className="h-5 w-5 shrink-0 rounded-full border border-line bg-paper object-cover"
