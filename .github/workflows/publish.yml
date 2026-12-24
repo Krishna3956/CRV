@@ -33,11 +33,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # npm trusted publishing (OIDC) needs npm 11.5.1 or newer; the Node 22
-      # image ships an older CLI, and an older CLI silently falls back to the
-      # token path, which is why a dead NPM_TOKEN surfaced as a 404 on publish.
-      - name: Upgrade npm for trusted publishing
-        run: npm install --global npm@latest && npm --version
       - name: Require reviewed release-train confirmation
         run: |
           if [[ "${{ inputs.confirm }}" != "RELEASE_TRAIN_APPROVED" ]]; then
@@ -120,6 +115,12 @@ jobs:
           npm test
           npm run test:packed-consumer
           npm pack --pack-destination "$RUNNER_TEMP"
+          # npm trusted publishing (OIDC) needs npm 11.5.1 or newer, and an older
+          # CLI silently falls back to token auth. Upgrade here rather than for
+          # the whole job: npm 11 also changed the shape of `npm pack --json`,
+          # which the release audit earlier in this job parses.
+          npm install --global npm@latest
+          npm --version
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           if npm view "@trackmcp/sdk@${PACKAGE_VERSION}" version --json >/dev/null 2>&1; then
             echo "@trackmcp/sdk@${PACKAGE_VERSION} already exists on npm; bump the package version before publishing."
@@ -160,6 +161,12 @@ jobs:
           npm test
           npm run test:packed-consumer
           npm pack --pack-destination "$RUNNER_TEMP"
+          # npm trusted publishing (OIDC) needs npm 11.5.1 or newer, and an older
+          # CLI silently falls back to token auth. Upgrade here rather than for
+          # the whole job: npm 11 also changed the shape of `npm pack --json`,
+          # which the release audit earlier in this job parses.
+          npm install --global npm@latest
+          npm --version
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           if npm view "@trackmcp/cli@${PACKAGE_VERSION}" version --json >/dev/null 2>&1; then
             echo "@trackmcp/cli@${PACKAGE_VERSION} already exists on npm; bump the package version before publishing."
