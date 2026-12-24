@@ -28,7 +28,7 @@ jobs:
           echo "--- npm whoami"
           npm whoami || echo "whoami failed with $?"
           echo "--- npm publish --dry-run in packages/sdk"
-          cd packages/sdk
+          cd trackmcp-nextjs/packages/typescript-sdk
           npm publish --dry-run --access public || echo "dry-run failed with $?"
 
       - name: PyPI token probe
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -uo pipefail
           python -m pip install --quiet build twine
-          cd packages/python-sdk
+          cd ../packages/python-sdk
           python -m build --wheel >/dev/null
           set +e
           OUT=$(python -m twine upload --non-interactive dist/*.whl 2>&1)
