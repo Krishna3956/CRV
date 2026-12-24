@@ -713,6 +713,26 @@ class TrackMCPClientTest(TestCase):
         self.assertNotEqual(client._events[0]["request_id"], client._events[1]["request_id"])
         client._timer.cancel()
 
+    def test_queued_events_are_flushed_when_the_interpreter_exits(self):
+        # A short-lived script finishes inside the flush interval, so the daemon
+        # timer never fires. The exit hook must deliver what is queued.
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        client = TrackMCP(TrackMCPOptions(
+            api_key="tmcp_test",
+            endpoint=f"http://127.0.0.1:{server.server_port}",
+            flush_interval_ms=600000,
+        ))
+        client.capture({"event_type": "custom", "started_at": "2026-01-01T00:00:00Z"})
+        self.assertEqual(len(client._events), 1)
+        client._flush_on_exit()
+        self.assertEqual(len(client._events), 0)
+        self.assertEqual(len(Handler.payload["events"]), 1)
+        client._timer.cancel()
+        server.shutdown()
+        server.server_close()
+
     def test_account_identity_resolver_is_hashed_and_fail_open(self):
         client = TrackMCP(TrackMCPOptions(
             api_key="tmcp_test",
