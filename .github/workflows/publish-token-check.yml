@@ -26,7 +26,9 @@ jobs:
         run: |
           set -uo pipefail
           echo "--- npm whoami"
-          npm whoami || echo "whoami failed with $?"
+          NPM_WHOAMI=$(npm whoami 2>&1 || true)
+          echo "$NPM_WHOAMI"
+          { echo "### npm whoami"; echo '```'; echo "$NPM_WHOAMI" | tail -5; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           echo "--- npm publish --dry-run in packages/sdk"
           cd trackmcp-nextjs/packages/typescript-sdk
           npm publish --dry-run --access public || echo "dry-run failed with $?"
@@ -45,6 +47,7 @@ jobs:
           STATUS=$?
           set -e
           echo "$OUT" | tail -6
+          { echo "### PyPI upload response"; echo '```'; echo "$OUT" | tail -12; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if echo "$OUT" | grep -qi "already exists"; then
             echo "PyPI token result: alive, because the registry rejected a duplicate only after authenticating."
           elif [ "$STATUS" -eq 0 ]; then
