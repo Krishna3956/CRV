@@ -90,7 +90,12 @@ export function BrowseClient({
 }) {
   const [input, setInput] = useState(initialQuery);
   const [sortBy, setSortBy] = useState("stars");
-  const [category, setCategory] = useState("all");
+  // The server already accepts ?q=; take the category from the URL too so a
+  // shared link lands on the same filtered view.
+  const [category, setCategory] = useState(() => {
+    if (typeof window === "undefined") return "all";
+    return new URLSearchParams(window.location.search).get("category") || "all";
+  });
   const [visible, setVisible] = useState(12);
   const [tools, setTools] = useState<McpTool[]>(initialTools);
   const [search, setSearch] = useState<SearchState>({
@@ -145,6 +150,22 @@ export function BrowseClient({
       clearTimeout(t);
     };
   }, [input]);
+
+  // Keep the visible search and category in the URL. Without this, filtering to
+  // 82 results left the address at /repository, so the view could not be linked,
+  // shared, or restored with the back button.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (search.query) params.set("q", search.query);
+    else params.delete("q");
+    if (category !== "all") params.set("category", category);
+    else params.delete("category");
+    const query = params.toString();
+    const next = `${window.location.pathname}${query ? `?${query}` : ""}`;
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (next !== current) window.history.replaceState(null, "", next);
+  }, [search.query, category]);
 
   // fetch a category's tools on demand
   useEffect(() => {
