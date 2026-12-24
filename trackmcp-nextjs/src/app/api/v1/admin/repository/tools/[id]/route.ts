@@ -1,11 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { sendListingDecisionEmail, type SendResult } from "@/lib/notifications/listing-email";
 import { getSupabaseAdmin } from "@/lib/repository/supabase";
 import { toolSlug } from "@/lib/repository/types";
 
 const SAFE_FIELDS = ["repo_name", "description", "topics", "language", "category", "meta_description", "status"] as const;
-const SAFE_SELECT = "id,repo_name,description,github_url,topics,language,category,meta_description,status,updated_at";
+// submitter_email is read for the takedown email and deliberately kept out of
+// SAFE_SELECT's response snapshot: an admin API must not echo addresses back.
+const SAFE_SELECT = "id,repo_name,description,github_url,topics,language,category,meta_description,status,updated_at,submitter_email";
 const VALID_STATUSES = new Set(["pending", "approved", "archived"]);
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -140,6 +143,27 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   const slug = toolSlug(updated.github_url, updated.repo_name || "tool");
+
+  /* Tell the submitter when their listing is taken down. There is no approved
+     variant sent here on purpose: pending rows are public, so an "it is live"
+     message would tell someone what they already know. That variant exists in
+     the same module for the day new rows are held back until reviewed. The send
+     is best effort and happens after the update and its audit row committed, so
+     an email failure can never undo a listing change. */
+  const previousStatus = String(current.status ?? "");
+  const nextStatus = typeof validation.changes.status === "string" ? validation.changes.status : previousStatus;
+  let notification: SendResult | null = null;
+  if (nextStatus === "archived" && previousStatus !== "archived") {
+    notification = await sendListingDecisionEmail({
+      to: String((current as { submitter_email?: string | null }).submitter_email ?? ""),
+      email: {
+        decision: "removed",
+        repoName: updated.repo_name || "your tool",
+        listingUrl: `${process.env.NEXT_PUBLIC_SITE_URL || "https://trackmcp.com"}/tool/${slug}`,
+      },
+      idempotencyKey: `listing-${id}-removed`,
+    });
+  }
   revalidatePath(`/tool/${slug}`);
   revalidatePath("/tool/[name]", "page");
   revalidatePath("/repository", "page");
@@ -148,5 +172,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   revalidatePath("/tool-sitemap/[shard]", "page");
   revalidateTag("repository-tools", "max");
 
-  return NextResponse.json({ tool: after, action }, { headers: { "cache-control": "no-store" } });
+  return NextResponse.json({ tool: after, action, notification }, { headers: { "cache-control": "no-store" } });
 }
