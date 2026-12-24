@@ -67,8 +67,14 @@ export async function installSdk({ cwd = process.cwd(), packageManager = "npm", 
       maxBuffer: 1024 * 1024,
     });
   } catch (error) {
-    const detail = typeof error?.stderr === "string" ? error.stderr.trim().split("\n").slice(-1)[0] : undefined;
-    throw new Error(`Could not install ${SDK_PACKAGE_NAME} with ${packageManager}.${detail ? ` ${detail}` : " Check that the package manager is installed and try again."}`);
+    // npm's ERESOLVE output ends with an empty line, so keeping only the last
+    // line threw away the reason and left the user with "Could not install".
+    // Keep the first line that names the failure, and always name the exit code.
+    const stderr = typeof error?.stderr === "string" ? error.stderr : "";
+    const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
+    const detail = lines.find((line) => /npm error|error/i.test(line)) || lines[lines.length - 1];
+    const code = typeof error?.code === "number" ? ` (exit ${error.code})` : "";
+    throw new Error(`Could not install ${SDK_PACKAGE_NAME} with ${packageManager}${code}.${detail ? ` ${detail}` : " Check that the package manager is installed and try again."}`);
   }
 }
 
