@@ -27,7 +27,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/signin", `https://${APP_HOST}`), 307);
   }
 
-  if (process.env.NODE_ENV === "production" && MARKETING_HOSTS.has(host)) {
+  // The marketing hostnames serve the marketing site. Only the product paths
+  // in the matcher (/signin, /signup, /dashboard, /onboarding, /auth/callback)
+  // belong on the app subdomain, so the homepage is rendered here instead of
+  // being redirected away from the host the visitor asked for.
+  if (process.env.NODE_ENV === "production" && MARKETING_HOSTS.has(host) && request.nextUrl.pathname !== "/") {
     const target = new URL(request.nextUrl.pathname + request.nextUrl.search, `https://${APP_HOST}`);
     return NextResponse.redirect(target, 308);
   }
