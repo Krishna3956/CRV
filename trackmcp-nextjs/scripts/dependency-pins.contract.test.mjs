@@ -32,10 +32,13 @@ test("direct framework and MCP SDK pins agree with the lockfiles", async () => {
   assert.equal(webPackage.overrides["@hono/node-server"], "2.1.5");
   assert.equal(webLock.packages["node_modules/@hono/node-server"].version, "2.1.5");
 
-  assert.equal(sdkPackage.peerDependencies["@modelcontextprotocol/sdk"], "1.32.2");
-  assert.equal(sdkPackage.devDependencies["@modelcontextprotocol/sdk"], "1.32.2");
+  // The peer range must admit the reviewed SDK without pinning it exactly:
+  // an exact peer makes the documented `npm install @trackmcp/sdk` fail for any
+  // project already on a newer 1.32.x minor. The resolved version stays pinned.
+  assert.equal(sdkPackage.peerDependencies["@modelcontextprotocol/sdk"], "^1.32.0");
+  assert.equal(sdkPackage.devDependencies["@modelcontextprotocol/sdk"], "^1.32.0");
   assert.equal(sdkPackage.overrides["@hono/node-server"], "2.1.5");
-  assert.equal(sdkLock.packages[""].peerDependencies["@modelcontextprotocol/sdk"], "1.32.2");
+  assert.equal(sdkLock.packages[""].peerDependencies["@modelcontextprotocol/sdk"], "^1.32.0");
   assert.equal(sdkLock.packages["node_modules/@modelcontextprotocol/sdk"].version, "1.32.2");
   assert.equal(sdkLock.packages["node_modules/@hono/node-server"].version, "2.1.5");
 });
