@@ -24,34 +24,130 @@ function withDisplayCategories(tools: McpTool[]): McpTool[] {
 const FIELDS =
   "id, repo_name, description, stars, github_url, language, topics, category, last_updated, status, created_at";
 
+/* The number the whole site quotes, and how it splits across categories.
+
+   Every directory surface used to compute its own total: the repository page
+   counted rows, the category tiles counted rows a build ago, the category
+   pages counted the page they rendered (so a 300-row page said "300"), and the
+   sitemap counted distinct /tool/<slug> URLs. Three different numbers on one
+   site is the result. This is the one view they all read.
+
+   It counts the pages a visitor can actually reach: blocked repositories are
+   dropped, and rows that resolve to the same /tool/<slug> URL are counted
+   once, with the same ordering the sitemap uses so the winner is the same row. */
+export type CatalogSummary = { total: number; counts: Record<string, number> };
+
+const getCachedCatalogSummary = unstable_cache(
+  async (): Promise<CatalogSummary | null> => {
+    const supabase = getSupabase();
+    if (!supabase) return null;
+    const counts: Record<string, number> = {};
+    const seen = new Set<string>();
+    const batch = 1000;
+    const maxRows = 50_000;
+    for (let offset = 0; offset < maxRows; offset += batch) {
+      const { data, error } = await supabase
+        .from("mcp_tools")
+        .select("id, category, repo_name, github_url, description, topics, language")
+        .in("status", ["approved", "pending"])
+        .order("stars", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: true })
+        .range(offset, offset + batch - 1);
+      // A partial read must never be published as the site's total.
+      if (error || !data) return null;
+      for (const row of data as {
+        id: string;
+        category: string | null;
+        repo_name: string | null;
+        github_url: string;
+        description: string | null;
+        topics: string[] | null;
+        language: string | null;
+      }[]) {
+        if (!row.repo_name || isBlocked(row.repo_name)) continue;
+        const slug = toolSlug(row.github_url, row.repo_name);
+        if (seen.has(slug)) continue;
+        seen.add(slug);
+        const category = inferCategory(row);
+        counts[category] = (counts[category] || 0) + 1;
+      }
+      if (data.length < batch) break;
+    }
+    return { total: seen.size, counts };
+  },
+  ["repository-catalog-summary"],
+  { revalidate: 300, tags: ["repository-tools", "repository-sitemap"] },
+);
+
+export async function getCatalogSummary(): Promise<CatalogSummary | null> {
+  return getCachedCatalogSummary();
+}
+
 export async function getToolCount(): Promise<number> {
-  const supabase = getSupabase();
-  if (!supabase) return 0;
-  const { count, error } = await supabase
-    .from("mcp_tools")
-    .select("id", { count: "exact", head: true })
-    .in("status", ["approved", "pending"]);
-  if (error) return 0;
-  return count || 0;
+  const summary = await getCachedCatalogSummary();
+  return summary?.total ?? 0;
 }
 
 /** Strict count for sitemap generation: null means the catalog could not be read. */
 export async function getToolCountStrict(): Promise<number | null> {
-  const tools = await getCachedSitemapCatalog();
-  return tools?.length ?? null;
+  const summary = await getCachedCatalogSummary();
+  return summary?.total ?? null;
 }
 
+/* How many rows the directory page ships for first paint and SEO. Browse
+   paging starts from here, so the client and the server agree on the offset. */
+export const BROWSE_INITIAL_SIZE = 300;
+
+/* The popularity snapshot, cached: every cold /tool/<slug> render used to read
+   this 300-row page again for its "related tools" strip, which made a single
+   uncached tool page cost two catalog queries on a 1 vCPU instance. */
+const getCachedTopTools = unstable_cache(
+  async (limit: number): Promise<McpTool[]> => {
+    const supabase = getSupabase();
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from("mcp_tools")
+      .select(FIELDS)
+      .in("status", ["approved", "pending"])
+      .order("stars", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: true })
+      .limit(limit);
+    if (error) throw new Error("repository top tools failed");
+    return withDisplayCategories(keep((data as McpTool[]) || []));
+  },
+  ["repository-top-tools"],
+  { revalidate: 300, tags: ["repository-tools"] },
+);
+
 export async function getTopTools(limit = 300): Promise<McpTool[]> {
+  return getCachedTopTools(limit);
+}
+
+export type BrowsePage = { items: McpTool[]; nextOffset: number; exhausted: boolean };
+
+/** One page of the unfiltered directory, in popularity order. */
+export async function getBrowseToolsPage(offset = 0, limit = 60): Promise<BrowsePage> {
   const supabase = getSupabase();
-  if (!supabase) return [];
-  const { data } = await supabase
+  if (!supabase || !Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1) {
+    return { items: [], nextOffset: offset, exhausted: true };
+  }
+  const pageSize = Math.min(limit, 100);
+  const { data, error } = await supabase
     .from("mcp_tools")
     .select(FIELDS)
     .in("status", ["approved", "pending"])
     .order("stars", { ascending: false, nullsFirst: false })
     .order("id", { ascending: true })
-    .limit(limit);
-  return withDisplayCategories(keep((data as McpTool[]) || []));
+    .range(offset, offset + pageSize - 1);
+  if (error) throw new Error("repository browse failed");
+  const rows = (data as McpTool[]) || [];
+  return {
+    items: withDisplayCategories(keep(rows)),
+    // Blocked repositories and duplicate slugs are dropped above, so the next
+    // page starts after every row this one read, not after the rows it kept.
+    nextOffset: offset + rows.length,
+    exhausted: rows.length < pageSize,
+  };
 }
 
 export async function getNewestTools(limit = 60): Promise<McpTool[]> {
@@ -67,23 +163,35 @@ export async function getNewestTools(limit = 60): Promise<McpTool[]> {
   return withDisplayCategories(keep((data as McpTool[]) || []));
 }
 
-export async function getToolByName(name: string): Promise<McpTool | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const decoded = decodeURIComponent(name);
-  if (/\.(md|txt)$/i.test(decoded) || ["LICENSE", "CONTRIBUTING", "README"].includes(decoded)) {
-    return null;
+/* A miss is thrown rather than returned so the cache layer never keeps it. */
+const TOOL_MISS = "repository tool not found";
+class ToolNotFound extends Error {
+  constructor(decoded: string) {
+    super(TOOL_MISS);
+    this.name = "ToolNotFound";
+    this.cause = decoded;
   }
-  return getCachedToolByName(decoded);
 }
 
-const getCachedToolByName = unstable_cache(
-  async (decoded: string): Promise<McpTool | null> => {
-    const supabase = getSupabase();
-    if (!supabase) return null;
+function isToolMiss(error: unknown): boolean {
+  return error instanceof ToolNotFound || (error instanceof Error && error.message === TOOL_MISS);
+}
 
-    let data: McpTool | null = null;
-    const githubPath = githubPathFromToolSlug(decoded);
+/* A miss is not an answer worth keeping: caching one for six hours is what
+   made a page that already existed 404 for one visitor and load for another
+   (each App Runner instance kept its own copy). A backend error is not a miss
+   either, so it throws and the route fails loudly instead of painting a 404. */
+const getCachedToolRow = unstable_cache(
+  async (decoded: string): Promise<McpTool> => {
+    const supabase = getSupabase();
+    if (!supabase) throw new Error("repository is not configured");
+
+    let githubPath: { owner: string; repo: string } | null = null;
+    try {
+      githubPath = githubPathFromToolSlug(decoded);
+    } catch {
+      githubPath = null;
+    }
     if (githubPath) {
       const githubUrl = `https://github.com/${githubPath.owner}/${githubPath.repo}`;
       const escapedPattern = githubUrl.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
@@ -94,24 +202,51 @@ const getCachedToolByName = unstable_cache(
         .ilike("github_url", escapedPattern)
         .limit(1)
         .maybeSingle();
-      data = (result.data as McpTool) || null;
+      if (result.error) throw new Error("repository tool lookup failed");
+      if (result.data && !isBlocked((result.data as McpTool).repo_name)) return result.data as McpTool;
     }
-    if (!data && !isBlocked(decoded)) {
+
+    // Legacy and short links: /tool/<repo_name> resolves to the row, and the
+    // page redirects to its canonical slug. The old fallback compared the
+    // whole "owner--repo" slug against repo_name, so it never matched.
+    const repoName = githubPath ? githubPath.repo : decoded;
+    if (!isBlocked(repoName)) {
       const result = await supabase
         .from("mcp_tools")
         .select(FIELDS)
         .in("status", ["approved", "pending"])
-        .ilike("repo_name", decoded)
+        .ilike("repo_name", repoName)
+        .order("stars", { ascending: false, nullsFirst: false })
         .limit(1)
         .maybeSingle();
-      data = (result.data as McpTool) || null;
+      if (result.error) throw new Error("repository tool lookup failed");
+      if (result.data && !isBlocked((result.data as McpTool).repo_name)) return result.data as McpTool;
     }
-    if (!data || isBlocked(data.repo_name)) return null;
-    return data;
+
+    throw new ToolNotFound(decoded);
   },
   ["repository-tool-by-name"],
   { revalidate: 21600, tags: ["repository-tools"] },
 );
+
+export async function getToolByName(name: string): Promise<McpTool | null> {
+  if (!getSupabase()) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(name);
+  } catch {
+    return null;
+  }
+  if (/\.(md|txt)$/i.test(decoded) || ["LICENSE", "CONTRIBUTING", "README"].includes(decoded)) {
+    return null;
+  }
+  try {
+    return await getCachedToolRow(decoded);
+  } catch (error) {
+    if (isToolMiss(error)) return null;
+    throw error;
+  }
+}
 
 export async function getToolsByCategory(category: string, limit = 300, offset = 0): Promise<McpTool[]> {
   const supabase = getSupabase();
@@ -357,29 +492,8 @@ export async function getAllToolNames(max = 50000): Promise<{ name: string; slug
 }
 
 export async function getCategoryCounts(): Promise<Record<string, number>> {
-  const supabase = getSupabase();
-  const counts: Record<string, number> = {};
-  if (!supabase) return counts;
-  // Category totals must cover the full directory. Batch the read so the
-  // Supabase row limit cannot silently undercount larger catalogs.
-  const batch = 1000;
-  const max = 50000;
-  for (let offset = 0; offset < max; offset += batch) {
-    const { data, error } = await supabase
-      .from("mcp_tools")
-      .select("id, category, repo_name, description, topics, language")
-      .in("status", ["approved", "pending"])
-      .order("id", { ascending: true })
-      .range(offset, offset + batch - 1);
-    if (error || !data || data.length === 0) break;
-    for (const row of data as { id: string; category: string | null; repo_name: string | null; description: string | null; topics: string[] | null; language: string | null }[]) {
-      if (isBlocked(row.repo_name)) continue;
-      const c = inferCategory(row);
-      counts[c] = (counts[c] || 0) + 1;
-    }
-    if (data.length < batch) break;
-  }
-  return counts;
+  const summary = await getCachedCatalogSummary();
+  return summary?.counts ?? {};
 }
 
 /* Fetch a repo's README markdown server-side (optional GitHub token). */
