@@ -96,12 +96,24 @@ cache invalidation.
 
 ```python
 import os
-from mcp.server.fastmcp import FastMCP
 from trackmcp import with_trackmcp
 
+# mcp 1.x
+from mcp.server.fastmcp import FastMCP
 server = FastMCP("my-mcp-server")
+
+# mcp 2.x, where FastMCP was renamed to MCPServer
+# from mcp.server.mcpserver import MCPServer
+# server = MCPServer("my-mcp-server")
+
 app = with_trackmcp(server, api_key=os.environ["TRACKMCP_KEY"], service="my-mcp-server")
 ```
+
+The wrapper observes both MCP generations: mcp 2.x through the server's
+middleware list and mcp 1.x by wrapping the server's request handlers, so
+`pip install trackmcp` carries no upper bound and never downgrades a project
+that already runs mcp 2.x. If your own server code imports `FastMCP`, pin the
+1.x line with `pip install "trackmcp[fastmcp]"`.
 
 Telemetry is batched, redacted locally, and fail-open. Payload mode defaults to `redacted`; every default payload is recursively sanitized before it enters the queue or an HTTP body. Common sensitive keys, emails, bearer/basic tokens, JWTs, private-key text, credential-like text, binary/base64 resources, and credential-bearing URLs are replaced or omitted, and payloads are bounded to 32 KiB, depth 6, 50 keys/items per container, and 2,048 characters per string. Use `metadata` to omit arguments/results, or opt into `full` knowing it remains bounded and sanitized. The ingest route independently caps payloads at 128 KiB and requests at 1 MiB as a last-line defense for non-SDK clients.
 

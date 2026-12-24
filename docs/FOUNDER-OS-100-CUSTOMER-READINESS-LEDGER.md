@@ -668,7 +668,7 @@
 
 - [x] Public registry verification was repeated for the current release train:
   npm serves `@trackmcp/sdk@0.1.26` and `@trackmcp/cli@0.1.14`; PyPI serves
-  `trackmcp==0.1.17` with wheel SHA-256
+  `trackmcp==0.1.18` with wheel SHA-256
   `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07`.
 - [x] The current source tree passed the clean build and lint checks, and the
   full release gate passed 154 suites.
@@ -703,7 +703,7 @@
   readiness reconciliations; standalone ESLint and the production Next.js build
   also passed, generating **211 routes**.
 - [x] The published-artifact audit passed for `@trackmcp/sdk@0.1.26`,
-  `@trackmcp/cli@0.1.14`, and `trackmcp==0.1.17`, scanning 18 packed artifact
+  `@trackmcp/cli@0.1.14`, and `trackmcp==0.1.18`, scanning 18 packed artifact
   files for credential-shaped values. The non-published SDK contract suite
   passed **16/16** and continues to state that Go and .NET are reviewed source
   packages, not registry releases.
@@ -863,7 +863,7 @@
 
 - [x] Active package manifests, setup documentation, pilot smoke defaults, and
   release ledgers now agree on `@trackmcp/sdk@0.1.26`, `@trackmcp/cli@0.1.14`,
-  and `trackmcp==0.1.17`.
+  and `trackmcp==0.1.18`.
 - [x] Historical package rows remain unchanged and are labeled by their
   original release checkpoint; they are not used as current setup guidance.
 - [x] A docs-version contract now checks the active package tables against the
@@ -1445,7 +1445,7 @@
   public metadata verification, and provenance attestations.
 - [x] Public registry verification: `@trackmcp/sdk@0.1.26` is on npm with
   integrity `sha512-uU6C/2FdElACU805Kn4sC780Ap4ZXkJZhwEuag/R16yxvFEQCwYZc3Mw8GHSPSt6igPRcZ3wkmmubEMUPs0Btw==`;
-  `trackmcp==0.1.17` is on PyPI with wheel SHA-256
+  `trackmcp==0.1.18` is on PyPI with wheel SHA-256
   `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07` and
   sdist SHA-256 `ce4f645b7cc414b9087cf12f11581b14e502e1ff6df4274fe01907e9907ce4d0`.
 - [x] At the 2026-10-29 train cutoff, `@trackmcp/cli@0.1.12` was the unchanged
