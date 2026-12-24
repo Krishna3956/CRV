@@ -92,6 +92,9 @@ export default function Home() {
               <p className="mt-4 text-[13.5px] text-faint">
                 One command. Start learning
               </p>
+              <p className="mt-1 text-[12.5px] text-faint">
+                Run it in your MCP server project. Requires Node.js 18 or newer.
+              </p>
             </Reveal>
 
           </div>

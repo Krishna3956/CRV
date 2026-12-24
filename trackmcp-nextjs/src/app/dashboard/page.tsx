@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { DashboardApp } from "@/components/dashboard/DashboardApp";
 import { TrackMCPLogo } from "@/components/TrackMCPLogo";
@@ -37,6 +37,10 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
   const [loading, setLoading] = useState(!LOCAL_DASHBOARD_BYPASS);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [loadPhase, setLoadPhase] = useState<"auth" | "workspace">("auth");
+  const [retryToken, setRetryToken] = useState(0);
+  const [slowLoad, setSlowLoad] = useState(false);
   const autoProvisionAttempted = useRef(false);
 
   const loadAccount = useCallback(async (workspaceId?: string): Promise<Account> => {
@@ -67,6 +71,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
     setAnalytics(body);
     trackActivationEvent("first_event_check_result", { result: body.total_events > 0 ? "event_found" : "no_event" });
     if (body.total_events > 0) trackActivationEvent("first_telemetry_seen", { event_count: body.total_events });
+    return body as Analytics;
   }, []);
   const loadToolQuality = useCallback(async (days = "30", workspaceId?: string) => {
     const custom = days.match(/^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
@@ -164,6 +169,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
       if (disposed || settled) return;
       settled = true;
       clearAuthHydrationTimer();
+      setLoadPhase("workspace");
       setEmail(user.email || null);
       setDisplayName(userDisplayName(user));
       try {
@@ -183,9 +189,16 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
         const activeWorkspaceId = account.workspace?.id || null;
         if (activeWorkspaceId) { setSelectedWorkspaceId(activeWorkspaceId); window.localStorage.setItem("trackmcp.selected_workspace_id", activeWorkspaceId); }
         if (!account.workspace && !autoProvisionAttempted.current) { autoProvisionAttempted.current = true; await createWorkspace(); }
-        else if (account.workspace) await Promise.all([loadAnalytics("30", activeWorkspaceId || undefined), loadToolQuality("30", activeWorkspaceId || undefined)]);
+        else if (account.workspace) {
+          // The workspace is known, so the dashboard can render now. Analytics
+          // and tool quality fill in behind it instead of holding the whole
+          // page behind a spinner for five to ten seconds.
+          if (!disposed) setLoading(false);
+          void Promise.all([loadAnalytics("30", activeWorkspaceId || undefined), loadToolQuality("30", activeWorkspaceId || undefined)])
+            .catch((reason) => { if (!disposed) setError(reason instanceof Error ? reason.message : "Could not refresh analytics."); });
+        }
       } catch (reason) {
-        if (!disposed) setError(reason instanceof Error ? reason.message : "Could not load your account.");
+        if (!disposed) setLoadError(reason instanceof Error ? reason.message : "Could not load your account.");
       } finally {
         if (!disposed) setLoading(false);
       }
@@ -194,7 +207,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
     authHydrationTimer = window.setTimeout(() => {
       if (disposed || settled) return;
       settled = true;
-      setError("We couldn't verify your session. Refresh the page or sign in again.");
+      setLoadError("We couldn't confirm your session in time. Retry the check, or sign in again if it keeps failing.");
       setLoading(false);
     }, AUTH_HYDRATION_TIMEOUT_MS);
 
@@ -223,7 +236,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
         if (!disposed && !settled) {
           settled = true;
           clearAuthHydrationTimer();
-          setError("We couldn't verify your session. Refresh the page or sign in again.");
+          setLoadError("We couldn't verify your session. Retry the check, or sign in again if it keeps failing.");
           setLoading(false);
         }
       }
@@ -234,7 +247,14 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
       clearAuthHydrationTimer();
       authState.subscription.unsubscribe();
     };
-  }, [createWorkspace, loadAccount, loadAnalytics, loadToolQuality]);
+  }, [createWorkspace, loadAccount, loadAnalytics, loadToolQuality, retryToken]);
+
+  // A slow sign-in or workspace load must not look like a hang: surface the
+  // error state with an in-place retry instead of asking for a refresh.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlowLoad(loading), loading ? 8_000 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
  if (loading) return (
    <main className="dashboard-shell min-h-screen bg-canvas px-6 py-10 text-body sm:py-16" aria-busy="true" aria-live="polite">
@@ -266,14 +286,73 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
            <div className="h-2 w-2/5 animate-pulse rounded-full bg-line" />
            <div className="h-2 w-4/5 animate-pulse rounded-full bg-line" />
          </div>
-         <p className="mt-4 text-xs text-faint">This normally takes a few seconds. If it takes longer, refresh or sign in again.</p>
+         <p className="mt-4 text-xs text-faint">
+           {loadPhase === "auth"
+             ? "Step 1 of 3: confirming the session with your browser."
+             : "Step 2 of 3: loading the workspace attached to this account."}
+         </p>
+         {slowLoad && (
+           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900" role="status">
+             <p className="font-semibold">This is taking longer than usual.</p>
+             <p className="mt-1">Your data has not been changed. Retry the check in place; if it still does not finish, the service may be briefly unavailable.</p>
+             <div className="mt-3 flex flex-wrap gap-2">
+               <button
+                 type="button"
+                 onClick={() => { setLoadError(""); setLoading(true); setSlowLoad(false); setRetryToken((value) => value + 1); }}
+                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+               >
+                 <RefreshCw size={13} aria-hidden="true" /> Retry now
+               </button>
+               <Link href="/signin" className="inline-flex cursor-pointer items-center rounded-md px-3 py-2 text-xs font-semibold text-amber-900 underline">
+                 Sign in again
+               </Link>
+             </div>
+           </div>
+         )}
+       </section>
+     </div>
+   </main>
+ );
+ if (loadError) return (
+   <main className="dashboard-shell min-h-screen bg-canvas px-6 py-10 text-body sm:py-16">
+     <div className="mx-auto max-w-2xl">
+       <div className="flex items-center gap-3">
+         <TrackMCPLogo asLink={false} mark size="nav" variant="mono" />
+         <span className="text-xs font-semibold text-muted">Dashboard</span>
+       </div>
+       <section className="mt-10 rounded-2xl border border-red-200 bg-white p-7 shadow-[0_24px_60px_-44px_rgba(22,163,74,0.14)] sm:p-9" role="alert">
+         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-red-700">We could not open your workspace</p>
+         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">The dashboard did not finish loading</h1>
+         <p className="mt-2 text-sm leading-6 text-muted">{loadError}</p>
+         <p className="mt-2 text-xs leading-6 text-faint">Nothing was changed in your workspace. The check runs again in place; it does not reload the page.</p>
+         <div className="mt-6 flex flex-wrap gap-3">
+           <button
+             type="button"
+             onClick={() => { setLoadError(""); setLoading(true); setSlowLoad(false); setRetryToken((value) => value + 1); }}
+             className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-ink px-5 py-3 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+           >
+             <RefreshCw size={15} aria-hidden="true" /> Retry
+           </button>
+           <Link href="/signin" className="inline-flex cursor-pointer items-center rounded-lg border border-line-strong bg-white px-5 py-3 text-sm font-medium text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+             Sign in again
+           </Link>
+         </div>
        </section>
      </div>
    </main>
  );
  if (!email) return <main className="mx-auto min-h-screen max-w-xl px-6 py-24"><p className="text-xs font-semibold uppercase tracking-wide text-brand">TrackMCP dashboard</p><h1 className="mt-3 text-4xl font-medium tracking-tight text-ink">Open your TrackMCP dashboard.</h1><p className="mt-4 text-muted">Sign in if you already have an account, or create one to connect a server and see how your MCP is being used.</p>{error && <p role="alert" className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900">{error}</p>}<div className="mt-7 flex flex-wrap gap-3"><Link href="/signin" className="inline-flex cursor-pointer rounded-lg bg-ink px-5 py-3 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">Sign in to continue</Link><Link href="/signup" className="inline-flex cursor-pointer rounded-lg border border-line-strong bg-white px-5 py-3 text-sm font-medium text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">Create an account</Link>{error && <button type="button" onClick={() => window.location.reload()} className="inline-flex cursor-pointer rounded-lg border border-line-strong bg-white px-5 py-3 text-sm font-medium text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">Refresh</button>}</div></main>;
   const selectWorkspace = async (workspaceId: string) => { if (!workspaceId || workspaceId === selectedWorkspaceId) return; setWorking(true); setError(""); setSelectedWorkspaceId(workspaceId); window.localStorage.setItem("trackmcp.selected_workspace_id", workspaceId); try { const account = await loadAccount(workspaceId); await Promise.all([loadAnalytics("30", account.workspace?.id || workspaceId), loadToolQuality("30", account.workspace?.id || workspaceId)]); } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not switch workspaces."); } finally { setWorking(false); } };
-  return <DashboardApp displayName={displayName || email} workspace={workspace} workspaces={workspaces} keys={keys} analytics={analytics} toolQuality={toolQuality} newKey={newKey} working={working} error={error} initialView={initialView} onGenerateKey={generateKey} onRevokeKey={revokeKey} onRotateKey={rotateKey} onDismissKey={() => setNewKey("")} onSelectWorkspace={selectWorkspace} onRefresh={(days) => { if (!LOCAL_DASHBOARD_BYPASS) void Promise.all([loadAnalytics(days, selectedWorkspaceId || undefined), loadToolQuality(days, selectedWorkspaceId || undefined)]).catch((reason) => setError(reason instanceof Error ? reason.message : "Could not refresh analytics.")); }} onCreateWorkspace={createWorkspace} onSignOut={() => { if (LOCAL_DASHBOARD_BYPASS) window.location.href = "https://trackmcp.com"; else void getSupabaseBrowser().auth.signOut().then(() => { window.location.href = "https://trackmcp.com"; }); }} />;
+  return <DashboardApp displayName={displayName || email} workspace={workspace} workspaces={workspaces} keys={keys} analytics={analytics} toolQuality={toolQuality} newKey={newKey} working={working} error={error} initialView={initialView} onGenerateKey={generateKey} onRevokeKey={revokeKey} onRotateKey={rotateKey} onDismissKey={() => setNewKey("")} onSelectWorkspace={selectWorkspace} onRefresh={async (days) => {
+    if (LOCAL_DASHBOARD_BYPASS) return;
+    try {
+      const [fresh] = await Promise.all([loadAnalytics(days, selectedWorkspaceId || undefined), loadToolQuality(days, selectedWorkspaceId || undefined)]);
+      return { total_events: typeof fresh?.total_events === "number" ? fresh.total_events : null };
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not refresh analytics.");
+      return { total_events: null };
+    }
+  }} onCreateWorkspace={createWorkspace} onSignOut={() => { if (LOCAL_DASHBOARD_BYPASS) window.location.href = "https://trackmcp.com"; else void getSupabaseBrowser().auth.signOut().then(() => { window.location.href = "https://trackmcp.com"; }); }} />;
 }
 
 export default function DashboardPage() {

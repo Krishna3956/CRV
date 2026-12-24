@@ -133,10 +133,15 @@ export function createDeviceClient({
 
   return {
     async startSession() {
+      // The first request a brand-new user's machine makes must survive a
+      // transient edge or origin error (502/503/504/429 or a dropped
+      // connection). Without retries a single blip ended the whole first run
+      // with "device authorization failed (HTTP 502)".
       const result = await requestJson("/api/v1/cli/device/sessions", {
         method: "POST",
         body: JSON.stringify({ client_version: clientVersion, platform, package_manager: packageManager, sdk_package: sdkPackage }),
-      });
+      }, { retry: true });
+      if (result.networkError) throw new Error("TrackMCP could not be reached to start authorization. Check the network connection and run npx @trackmcp/cli init again.");
       if (!result.ok) throw cleanError(result.status, "device authorization");
       const body = result.body;
       const deviceCode = boundedString(body.device_code, 1024);

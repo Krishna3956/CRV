@@ -3,7 +3,7 @@ import { getSupabaseServer } from "../../../../lib/auth/supabase-server.ts";
 import { getSupabaseAdmin } from "../../../../lib/repository/supabase.ts";
 import { lookupCliKey } from "../../../../lib/cli/key-status.ts";
 import { withTrackMCPV2Envelope } from "../../../../lib/api/v2-envelope.ts";
-import { accountResolverObservation, setupConnectionState, setupScopeMatch } from "./setup-state.ts";
+import { accountResolverObservation, privacyEvidenceApplied, setupConnectionState, setupScopeMatch } from "./setup-state.ts";
 
 const boundedDays = (request: Request) => {
   const raw = Number(new URL(request.url).searchParams.get("days") || 30);
@@ -40,7 +40,7 @@ export function createSetupHandler(getAdmin: typeof getSupabaseAdmin = getSupaba
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const [keyResult, eventResult] = await Promise.all([
       admin!.from("trackmcp_api_keys").select("id, service_scope, environment_scope").eq("workspace_id", scope.workspaceId).is("revoked_at", null).order("created_at", { ascending: false }).limit(1),
-      admin!.from("trackmcp_events").select("event_id, started_at, event_type, service, environment, mcp_method, transport, payload_policy, deployment_id, account_identity_source, account_key").eq("workspace_id", scope.workspaceId).gte("started_at", since).order("started_at", { ascending: false }).limit(1),
+      admin!.from("trackmcp_events").select("event_id, started_at, event_type, service, environment, mcp_method, transport, payload_policy, payload_size_bytes, deployment_id, account_identity_source, account_key").eq("workspace_id", scope.workspaceId).gte("started_at", since).order("started_at", { ascending: false }).limit(1),
     ]);
     if (keyResult.error || eventResult.error) return NextResponse.json({ error: "Could not load setup status." }, { status: 500 });
     const hasKey = Boolean(keyResult.data?.length);
@@ -49,22 +49,42 @@ export function createSetupHandler(getAdmin: typeof getSupabaseAdmin = getSupaba
       service: typeof activeKey?.service_scope === "string" ? activeKey.service_scope.slice(0, 100) : null,
       environment: typeof activeKey?.environment_scope === "string" ? activeKey.environment_scope.slice(0, 64) : null,
     } : null;
-    const latest = eventResult.data?.[0] as { event_id?: unknown; started_at?: unknown; event_type?: unknown; service?: unknown; environment?: unknown; mcp_method?: unknown; transport?: unknown; payload_policy?: unknown; deployment_id?: unknown; account_identity_source?: unknown; account_key?: unknown } | undefined;
+    const latest = eventResult.data?.[0] as { event_id?: unknown; started_at?: unknown; event_type?: unknown; service?: unknown; environment?: unknown; mcp_method?: unknown; transport?: unknown; payload_policy?: unknown; payload_size_bytes?: unknown; deployment_id?: unknown; account_identity_source?: unknown; account_key?: unknown } | undefined;
     const hasEvent = Boolean(latest);
     const scopeMatch = setupScopeMatch({ key: keyScope, event: latest });
     const mcpMethodObserved = hasEvent && typeof latest?.mcp_method === "string";
     const transportObserved = hasEvent && typeof latest?.transport === "string";
-    const privacyPolicyApplied = hasEvent && typeof latest?.payload_policy === "string";
+    const privacyPolicyApplied = privacyEvidenceApplied({
+      hasEvent,
+      payloadPolicy: latest?.payload_policy,
+      retainedPayloadBytes: latest?.payload_size_bytes,
+    });
     const state = setupConnectionState({ hasKey, hasEvent, mcpMethodObserved, transportObserved, privacyPolicyApplied });
-    const requiredChecks = [hasKey, hasEvent, mcpMethodObserved, transportObserved, privacyPolicyApplied];
-    const requiredCompleted = requiredChecks.filter(Boolean).length;
+    // The required set is the evidence the dashboard renders as required rows,
+    // so the count on screen and the percentage can never disagree.
+    const requiredEvidence = {
+      connection_key_ready: hasKey,
+      sdk_event_recognized: hasEvent,
+      mcp_method_observed: mcpMethodObserved,
+      transport_observed: transportObserved,
+      event_persisted: hasEvent,
+      privacy_policy_applied: privacyPolicyApplied,
+    } as const;
+    const requiredKeys = Object.keys(requiredEvidence) as Array<keyof typeof requiredEvidence>;
+    const requiredCompleted = requiredKeys.filter((key) => requiredEvidence[key]).length;
     const accountIdentity = accountResolverObservation(latest?.account_identity_source);
+    // Next steps name only the evidence that is actually missing, so a
+    // configured transport is never requested again.
+    const missingEvidence: string[] = [];
+    if (hasEvent && !mcpMethodObserved) missingEvidence.push("The event did not report mcp_method. Send events through a supported SDK, or include the MCP method the call used.");
+    if (hasEvent && !transportObserved) missingEvidence.push("The event did not report transport. Include the transport your server used, such as streamable_http or stdio.");
+    if (hasEvent && !privacyPolicyApplied) missingEvidence.push("The event carried a payload without a payload_policy. Send payload_policy (for example metadata) so the redaction applied to it is explicit.");
     const nextSteps = !hasKey
       ? ["Create a workspace connection key.", "Keep the key in your server environment; never commit it."]
       : !hasEvent
         ? ["Set TRACKMCP_KEY in the running server process.", "Restart the server and make one real MCP tool call.", "Confirm the process can reach the TrackMCP ingest URL over HTTPS, then refresh this check."]
-        : state === "connected_limited_coverage"
-          ? ["TrackMCP received an event but its integration metadata is incomplete.", "Use a supported native SDK and explicitly configure transport when your runtime knows it.", "Make another real MCP tool call, then refresh this check."]
+        : missingEvidence.length
+          ? [...missingEvidence, "Make another real MCP tool call, then refresh this check."]
         : ["Open Overview to inspect observed tools, clients, errors, and evidence.", "Treat a received event as ingestion evidence, not proof of business-workflow completion."];
     const response = {
       setup: {
@@ -86,8 +106,10 @@ export function createSetupHandler(getAdmin: typeof getSupabaseAdmin = getSupaba
         },
         readiness: {
           required_completed: requiredCompleted,
-          required_total: requiredChecks.length,
-          required_percentage: Math.round((requiredCompleted / requiredChecks.length) * 100),
+          required_total: requiredKeys.length,
+          required_percentage: Math.round((requiredCompleted / requiredKeys.length) * 100),
+          required_checks: requiredKeys,
+          missing_checks: requiredKeys.filter((key) => !requiredEvidence[key]),
           optional_identity: accountIdentity,
           // Identity resolution is an optional signal and must not block a
           // customer from reaching a connected state.

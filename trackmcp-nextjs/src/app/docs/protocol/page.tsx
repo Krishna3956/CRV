@@ -15,17 +15,27 @@ export default function ProtocolDocsPage() {
     <DocsNextSteps nativeHref="/docs/typescript" />
     <DocSection title="Supported telemetry boundary">
       <Para>The ingest schema accepts bounded events for the current <Inline>2026-07-28</Inline> revision and earlier handshake-era clients. Events can carry the negotiated protocol version, MCP method, transport, client metadata, request state counts, task identifiers, result state, and explicit error information.</Para>
+      <Para>Every event needs <Inline>event_id</Inline>, <Inline>event_type</Inline>, <Inline>service</Inline>, <Inline>environment</Inline> and <Inline>started_at</Inline>. This payload is complete: posting it returns <Inline>accepted: 1</Inline>.</Para>
       <Code>{`POST /api/v1/ingest
 Authorization: Bearer $TRACKMCP_KEY
+Content-Type: application/json
 
 {
   "events": [{
+    "event_id": "evt_01J8Z5N9K7QW3T4R5Y6U7I8O9P",
     "event_type": "tool_call",
+    "service": "my-mcp-server",
+    "environment": "production",
+    "started_at": "2026-12-24T08:44:00Z",
+    "observation_source": "server",
+    "payload_policy": "metadata",
     "protocol_version": "2026-07-28",
     "transport": "streamable_http",
-    "mcp_method": "tools/call"
+    "mcp_method": "tools/call",
+    "tool_name": "search"
   }]
 }`}</Code>
+      <Para>A rejected batch returns one response listing every field that failed, for example <Inline>{`"missing_fields": ["event_id", "service", "started_at"]`}</Inline>, so a hand-written payload can be fixed in one pass.</Para>
     </DocSection>
     <DocSection title="2026-07-28 and legacy behavior">
       <Para>The 2026-07-28 revision uses a stateless core, per-request client identity and capability metadata, and optional <Inline>server/discover</Inline>. Earlier clients may use the initialize handshake and transport sessions. TrackMCP keeps these observations separate; a client-observed lifecycle is never silently treated as server-side business completion.</Para>
