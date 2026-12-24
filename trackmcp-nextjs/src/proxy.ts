@@ -28,7 +28,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/signin", `https://${APP_HOST}`), 307);
   }
 
-  if (process.env.NODE_ENV !== "production" || !MARKETING_HOSTS.has(host)) {
+  const marketingHomepage =
+    process.env.NODE_ENV === "production" && MARKETING_HOSTS.has(host) && request.nextUrl.pathname === "/";
+
+  // The marketing hostnames serve the marketing site. Only the product paths
+  // in the matcher belong on the app subdomain, so the homepage is rendered
+  // here instead of being redirected away from the host the visitor asked for.
+  if (process.env.NODE_ENV !== "production" || !MARKETING_HOSTS.has(host) || marketingHomepage) {
     let response = NextResponse.next({ request });
     const cookieOptions = host.endsWith(".trackmcp.com") || host === "trackmcp.com"
       ? { domain: ".trackmcp.com", path: "/", sameSite: "lax" as const, secure: true }
