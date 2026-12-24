@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Loader2,
   RefreshCw,
   RotateCcw,
   Route,
@@ -1357,7 +1358,7 @@ export function DashboardApp({
   onRevokeKey: (id: string) => void;
   onRotateKey: (id: string) => void;
   onDismissKey: () => void;
-  onRefresh: (days?: string) => void;
+  onRefresh: (days?: string) => Promise<{ total_events: number | null } | void>;
   onCreateWorkspace: () => void;
   onSelectWorkspace: (workspaceId: string) => void;
   onSignOut: () => void;
@@ -1386,6 +1387,20 @@ export function DashboardApp({
   const [actionQueueError, setActionQueueError] = useState("");
   const [actionQueueMutation, setActionQueueMutation] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [activityCheck, setActivityCheck] = useState<{ status: "idle" | "checking" | "found" | "none" | "error"; count: number | null; at: string | null; message?: string }>({ status: "idle", count: null, at: null });
+  const runActivityCheck = async () => {
+    if (activityCheck.status === "checking") return;
+    setActivityCheck({ status: "checking", count: null, at: null });
+    const at = new Date().toLocaleTimeString();
+    try {
+      const result = await onRefresh(range);
+      const count = result && typeof result.total_events === "number" ? result.total_events : null;
+      if (count === null) setActivityCheck({ status: "error", count: null, at, message: "The check finished without a count. Try again." });
+      else setActivityCheck({ status: count > 0 ? "found" : "none", count, at });
+    } catch (reason) {
+      setActivityCheck({ status: "error", count: null, at, message: reason instanceof Error ? reason.message : "Could not check for server activity." });
+    }
+  };
   const view = controlledView ?? internalView;
   const hasActiveKey = keys.some((key) => !key.revoked_at);
   const isExample = dataMode === "example";
@@ -1761,39 +1776,7 @@ export function DashboardApp({
             <ErrorBanner message={error} onRetry={retryError} retryLabel={retryErrorLabel} />
           )}
           {newKey && (
-            <div className="mb-6 flex flex-wrap items-center gap-3 border border-brand/30 bg-brand-soft/35 p-4" role="status" aria-live="polite">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold uppercase tracking-[0.1em] text-brand-strong">
-                  Connection key created
-                </p>
-                <p className="mt-1 text-xs text-muted">
-                  Copy it now. The complete secret will not be shown again.
-                </p>
-              </div>
-              <code className="max-w-full break-all overflow-x-auto rounded-md bg-ink px-3 py-2 font-mono text-xs text-white">
-                {newKey}
-              </code>
-              <button
-                type="button"
-                onClick={() => void copyKey()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-white px-3 py-2 text-xs font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                {copied ? (
-                  <Check size={13} className="text-brand-strong" aria-hidden="true" />
-                ) : (
-                  <Clipboard size={13} aria-hidden="true" />
-                )}
-                {copied ? "Copied" : "Copy key"}
-              </button>
-              <button
-                type="button"
-                onClick={onDismissKey}
-                aria-label="Dismiss connection key notice"
-                className="cursor-pointer rounded-md p-2 text-muted hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                <X size={15} />
-              </button>
-            </div>
+            <ConnectionKeyDialog apiKey={newKey} copied={copied} onCopy={() => void copyKey()} onDismiss={onDismissKey} />
           )}
           {view === "setup" ? (
             <SetupView
@@ -1815,6 +1798,8 @@ export function DashboardApp({
               view={view}
               state={!workspace ? "workspace" : !hasActiveKey ? "key" : "events"}
               working={working}
+              checking={activityCheck.status === "checking"}
+              checkResult={activityCheck}
               onPrimary={
                 !workspace
                   ? () => {
@@ -1823,7 +1808,7 @@ export function DashboardApp({
                   }
                   : !hasActiveKey
                     ? () => goTo("setup")
-                    : () => onRefresh(range)
+                    : () => void runActivityCheck()
               }
               onUseExample={() => setDataMode("example")}
               pageControls={pageControls}
@@ -1977,7 +1962,8 @@ function DataModeToggle({
   onChange: (dataMode: DataMode) => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap" role="group" aria-label="Data source">
+    <div className="flex shrink-0 flex-col items-start gap-0.5 whitespace-nowrap">
+    <div className="flex items-center gap-1.5" role="group" aria-label="Data source">
       <span className="hidden text-[11px] font-semibold text-faint sm:inline">Data</span>
       <div className="inline-flex rounded-lg border border-line bg-white p-0.5">
         <button
@@ -2011,12 +1997,10 @@ function DataModeToggle({
           Explore
         </button>
       </div>
-      <span
-        className={"text-[10px] font-medium " + (dataMode === "example" ? "text-brand-strong" : "text-faint")}
-        aria-live="polite"
-      >
-        {dataMode === "my" ? "Live workspace" : "Guided example"}
-      </span>
+    </div>
+    <p className={"pl-0.5 text-[10px] font-normal " + (dataMode === "example" ? "text-brand-strong" : "text-faint")} aria-live="polite">
+      {dataMode === "my" ? "Viewing your live workspace data" : "Viewing guided example data, not your workspace"}
+    </p>
     </div>
   );
 }
@@ -2249,10 +2233,101 @@ const emptyPageCopy: Record<
   },
 };
 
+function ConnectionKeyDialog({
+  apiKey,
+  copied,
+  onCopy,
+  onDismiss,
+}: {
+  apiKey: string;
+  copied: boolean;
+  onCopy: () => void;
+  onDismiss: () => void;
+}) {
+  const [acknowledged, setAcknowledged] = useState(false);
+  const dismissRef = useRef<HTMLButtonElement | null>(null);
+
+  // A brand-new key cannot be recovered. Warn before the browser drops it on a
+  // reload, close or back navigation while it is still on screen.
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  useEffect(() => {
+    dismissRef.current?.focus();
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/45 p-4" role="presentation">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connection-key-title"
+        aria-describedby="connection-key-description"
+        className="w-full max-w-2xl rounded-2xl border border-line bg-white p-6 shadow-[0_40px_120px_-40px_rgba(10,10,10,0.45)] sm:p-7"
+      >
+        <div className="flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-strong">
+            <KeyRound size={18} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="connection-key-title" className="text-xl font-semibold tracking-[-0.02em] text-ink">
+              Save this connection key now
+            </h2>
+            <p id="connection-key-description" className="mt-2 text-sm leading-relaxed text-muted">
+              This is the only time the full key is shown. Put it in your server as <code className="rounded bg-paper px-1 py-0.5 font-mono text-[12px] text-ink">TRACKMCP_KEY</code> before you close this window. If you lose it, create a new key and revoke this one.
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper p-3">
+          <code className="min-w-0 flex-1 break-all font-mono text-xs text-ink">{apiKey}</code>
+          <button
+            type="button"
+            onClick={onCopy}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-white px-3 py-2 text-xs font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            {copied ? <Check size={13} className="text-brand-strong" aria-hidden="true" /> : <Clipboard size={13} aria-hidden="true" />}
+            {copied ? "Copied" : "Copy key"}
+          </button>
+        </div>
+        <label className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-body">
+          <input
+            type="checkbox"
+            checked={acknowledged}
+            onChange={(event) => setAcknowledged(event.target.checked)}
+            className="mt-0.5 h-4 w-4 cursor-pointer accent-[color:var(--brand-strong,#16a34a)]"
+          />
+          <span>I have saved this key somewhere I can reach it later.</span>
+        </label>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+          <button
+            ref={dismissRef}
+            type="button"
+            disabled={!acknowledged}
+            onClick={onDismiss}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-strong px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            Done
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ServerConnectionState({
   view,
   state,
   working,
+  checking,
+  checkResult,
   onPrimary,
   onUseExample,
   pageControls,
@@ -2260,6 +2335,8 @@ function ServerConnectionState({
   view: View;
   state: "workspace" | "key" | "events";
   working: boolean;
+  checking: boolean;
+  checkResult: { status: "idle" | "checking" | "found" | "none" | "error"; count: number | null; at: string | null; message?: string };
   onPrimary: () => void;
   onUseExample: () => void;
   pageControls: ReactNode;
@@ -2306,12 +2383,13 @@ function ServerConnectionState({
             <div className="mt-5 flex flex-wrap gap-3">
               <button
                 type="button"
-                disabled={working}
+                disabled={working || checking}
+                aria-busy={checking}
                 onClick={onPrimary}
                 className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-strong px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_-14px_rgba(22,163,74,0.28)] hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
-                {working ? "Working…" : primaryLabel}
-                <ArrowRight size={15} />
+                {working || checking ? "Checking…" : primaryLabel}
+                {checking ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={15} />}
               </button>
               <button
                 type="button"
@@ -2321,6 +2399,30 @@ function ServerConnectionState({
                 See Example data
               </button>
             </div>
+            <p
+              role="status"
+              aria-live="polite"
+              className={
+                "mt-4 rounded-lg border px-3 py-2 text-xs leading-relaxed " +
+                (checkResult.status === "error"
+                  ? "border-red-200 bg-red-50 text-red-800"
+                  : checkResult.status === "found"
+                    ? "border-brand/30 bg-brand-soft/40 text-brand-strong"
+                    : checkResult.status === "none"
+                      ? "border-amber-200 bg-amber-50 text-amber-900"
+                      : "border-line bg-paper text-muted")
+              }
+            >
+              {checkResult.status === "checking"
+                ? "Checking the ingest endpoint for activity in the selected range…"
+                : checkResult.status === "found"
+                  ? `Checked at ${checkResult.at}: found ${checkResult.count} event${checkResult.count === 1 ? "" : "s"} in the selected range.`
+                  : checkResult.status === "none"
+                    ? `Checked at ${checkResult.at}: no events in the selected range. The key is valid, so the server is either not running the SDK or cannot reach the ingest URL.`
+                    : checkResult.status === "error"
+                      ? `The check failed at ${checkResult.at}: ${checkResult.message || "the request did not complete."}`
+                      : "This button re-reads the ingest data now. It never sends fake telemetry."}
+            </p>
             <ol className="mt-6 grid gap-2 border-t border-line pt-5 text-xs sm:grid-cols-3" aria-label="Next steps">
               {steps.map((step, index) => (
                 <li key={step} className="flex items-start gap-2 rounded-xl bg-brand-soft/20 px-3 py-3 text-muted">
@@ -5193,6 +5295,8 @@ function SetupView({
         required_completed?: number;
         required_total?: number;
         required_percentage?: number;
+        required_checks?: string[];
+        missing_checks?: string[];
         optional_identity?: boolean | null;
         identity_required?: boolean;
       };
@@ -5217,6 +5321,10 @@ function SetupView({
 
   const activeKeys = keys.filter((key) => !key.revoked_at);
   const revokedKeys = keys.filter((key) => Boolean(key.revoked_at));
+  // The connection contract is a server read. Re-read it when the key set
+  // changes so creating or revoking a key never leaves a stale "Not connected"
+  // status next to the key list on the same page.
+  const keysSignature = keys.map((key) => `${key.id}:${key.revoked_at ? "revoked" : "active"}`).join(",");
   const visibleKeys = [
     ...(showAllActiveKeys ? activeKeys : activeKeys.slice(0, 3)),
     ...(showRevokedKeys ? revokedKeys : []),
@@ -5284,7 +5392,7 @@ function SetupView({
         if (!cancelled) setSetupChecking(false);
       });
     return () => { cancelled = true; };
-  }, [readOnly, setupReloadToken, workspaceId]);
+  }, [keysSignature, readOnly, setupReloadToken, workspaceId]);
   const activeSetupContract = setupContractWorkspaceId === workspaceId ? setupContract : null;
   const setupLoading = Boolean(workspaceId && (setupChecking || setupContractWorkspaceId !== workspaceId));
   const contractChecks = activeSetupContract?.setup?.checks;
@@ -5300,17 +5408,19 @@ function SetupView({
     );
   const limitedCoverage = Boolean(analytics?.data_trust?.truncated);
   const contractState = activeSetupContract?.setup?.state;
-  const connectionState: "no-key" | "checking" | "waiting" | "limited" | "identity" | "verified" | "error" = error
+  const connectionState: "no-key" | "checking" | "waiting" | "limited" | "truncated" | "identity" | "verified" | "error" = error
     ? "error"
     : contractState === "server_created" || !hasActiveKey
       ? "no-key"
       : contractState === "waiting_for_first_event"
         ? "waiting"
-        : contractState === "connected_limited_coverage" || limitedCoverage
+        : contractState === "connected_limited_coverage"
           ? "limited"
-          : contractState === "connected" || (analytics !== null && analytics.total_events > 0)
-            ? identityUnresolved ? "identity" : "verified"
-            : "checking";
+          : limitedCoverage
+            ? "truncated"
+            : contractState === "connected" || (analytics !== null && analytics.total_events > 0)
+              ? identityUnresolved ? "identity" : "verified"
+              : "checking";
   const hasObservedActivity = Boolean(
     analytics?.total_events ||
     contractState === "connected" ||
@@ -5325,7 +5435,8 @@ function SetupView({
     "no-key": [workspaceId ? "Create a connection key to begin" : "Create your workspace to begin", workspaceId ? "TrackMCP cannot verify an integration until a connection key is configured and your server sends an event." : "Your account is ready. Create a workspace first, then create a connection key for your server.", "Not connected", "border-line bg-paper text-muted", "bg-slate-400"],
     checking: ["Checking for recent server activity", "Your key is ready. We are checking the selected period for activity from your server.", "Checking", "border-brand/20 bg-brand-soft text-brand-strong", "bg-brand"],
     waiting: ["Waiting for your first event", "The key is ready, but key creation alone does not prove that an MCP event arrived. Configure TRACKMCP_KEY, restart the server, make one real tool call, then check again.", "Waiting for event", "border-amber-200 bg-amber-50 text-amber-800", "bg-amber-500"],
-    limited: ["Activity is visible, but this view is partial", "TrackMCP observed activity, but the selected query reached its safety limit. Counts and comparisons may be incomplete; narrow the date range before drawing conclusions.", "Limited coverage", "border-amber-200 bg-amber-50 text-amber-800", "bg-amber-500"],
+    limited: ["Connected, with a few details missing", "TrackMCP received your event. Some optional evidence was not reported, so a few rows stay blank until the server sends it. Nothing is broken and your data is not partial.", "Connected, limited detail", "border-amber-200 bg-amber-50 text-amber-800", "bg-amber-500"],
+    truncated: ["Showing a bounded window", "This view read the most recent events in the selected range and stopped at a safety limit, so counts are a floor rather than a total. Narrow the date range for an exact count.", "Partial window", "border-amber-200 bg-amber-50 text-amber-800", "bg-amber-500"],
     identity: ["Activity is verified; account grouping is unavailable", "The first event is confirmed, but no account grouping was available. TrackMCP will not present this as a unique person or organization.", "Account grouping unavailable", "border-brand/20 bg-brand-soft text-brand-strong", "bg-brand"],
     verified: ["First server activity verified", "TrackMCP has observed activity from this workspace. Open Overview to inspect the evidence window, assistants, capabilities, and outcomes.", "First activity verified", "border-brand/30 bg-brand-soft/40 text-brand-strong", "bg-brand"],
     error: ["We could not check your connection", "Your key was not changed. Retry the check, then confirm the server is running and can reach the TrackMCP ingest URL.", "Check failed", "border-red-200 bg-red-50 text-red-800", "bg-red-500"],
@@ -5347,6 +5458,30 @@ function SetupView({
     ["Optional account grouping", identityResolved],
     ["Server details identified", contractChecks?.deployment_linked ?? null],
   ] as const;
+  // Count only the rows the panel renders as required, from the same key list
+  // the server uses, so the percentage always matches the ticks above it.
+  const requiredCheckKeyByLabel: Record<string, string> = {
+    "Connection authorized": "connection_key_ready",
+    "Server activity recognized": "sdk_event_recognized",
+    "MCP work observed": "mcp_method_observed",
+    "Connection method identified": "transport_observed",
+    "Activity saved": "event_persisted",
+    "Privacy rules applied": "privacy_policy_applied",
+  };
+  const requiredCheckKeys = activeSetupContract?.setup?.readiness?.required_checks?.length
+    ? activeSetupContract.setup.readiness.required_checks
+    : Object.values(requiredCheckKeyByLabel);
+  const readinessRows = checks.filter(([label]) => requiredCheckKeys.includes(requiredCheckKeyByLabel[label] ?? ""));
+  const readinessTotal = readinessRows.length;
+  const readinessDone = readinessRows.filter(([, done]) => done === true).length;
+  const readinessPercentage = readinessTotal ? Math.round((readinessDone / readinessTotal) * 100) : 0;
+  // Observed labels come from analytics, but the setup contract sees the first
+  // event even when the analytics window does not, so fall back to it rather
+  // than claiming nothing was observed on a page that shows the event above.
+  const firstEventService = activeSetupContract?.setup?.first_event?.service || null;
+  const firstEventEnvironment = activeSetupContract?.setup?.first_event?.environment || null;
+  const observedServices = analytics?.services?.length ? analytics.services : firstEventService ? [firstEventService] : [];
+  const observedEnvironments = analytics?.environments?.length ? analytics.environments : firstEventEnvironment ? [firstEventEnvironment] : [];
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(snippets[language]);
@@ -5439,7 +5574,7 @@ function SetupView({
                 {workspaceId ? "Create connection key" : "Create workspace"} <ArrowRight size={13} aria-hidden="true" />
               </button>
             )}
-            {(connectionState === "verified" || connectionState === "identity" || connectionState === "limited") && (
+            {(connectionState === "verified" || connectionState === "identity" || connectionState === "limited" || connectionState === "truncated") && (
               <button
                 type="button"
                 onClick={onOpenOverview}
@@ -5486,14 +5621,14 @@ function SetupView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-ink">Required setup evidence</p>
                 <p className="text-xs font-medium text-muted">
-                  {activeSetupContract.setup.readiness.required_completed ?? 0}/{activeSetupContract.setup.readiness.required_total ?? 0} checks · {activeSetupContract.setup.readiness.required_percentage ?? 0}%
+                  {readinessDone}/{readinessTotal} checks · {readinessPercentage}%
                 </p>
               </div>
-              <div className="mt-2 h-2 overflow-hidden bg-paper" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={activeSetupContract.setup.readiness.required_percentage ?? 0}>
-                <div className="h-full bg-brand transition-[width]" style={{ width: `${Math.min(100, Math.max(0, activeSetupContract.setup.readiness.required_percentage ?? 0))}%` }} />
+              <div className="mt-2 h-2 overflow-hidden bg-paper" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={readinessPercentage}>
+                <div className="h-full bg-brand transition-[width]" style={{ width: `${Math.min(100, Math.max(0, readinessPercentage))}%` }} />
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                Identity resolution is optional and does not block a connected state. The percentage reflects only key, event, MCP method, transport, and privacy-policy evidence.
+                This counts the six required rows above and nothing else. Account grouping and server details are optional and never block a connected state.
               </p>
             </div>
           )}
@@ -5872,10 +6007,10 @@ function SetupView({
           These labels help compare environments. They are not deployment health checks. The setup steps above are all you need to start.
         </p>
         <div className="mt-4">
-          {analytics?.services?.length || analytics?.environments?.length ? (
+          {observedServices.length || observedEnvironments.length ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <ScopeValue label="Observed server" values={analytics.services} empty="No service name observed yet" />
-              <ScopeValue label="Observed environment" values={analytics.environments} empty="No environment observed yet" />
+              <ScopeValue label="Observed server" values={observedServices} empty="No service name observed yet" />
+              <ScopeValue label="Observed environment" values={observedEnvironments} empty="No environment observed yet" />
               <div className="border border-line bg-paper p-3 sm:col-span-2">
                 <p className="dashboard-label text-faint">Deployment linkage</p>
                 <p className="mt-2 text-sm font-semibold text-ink">
