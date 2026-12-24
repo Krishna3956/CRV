@@ -87,7 +87,7 @@ await client.connect(adapter.wrapTransport(httpTransport));
           transport responses, observable next calls, repeats, and lifecycle boundaries;
           it does not record tool arguments/results, prompts, completions, private
           reasoning, token costs, promise outcomes, timeouts, aborts, or hidden HTTP
-          reconnect/authentication behavior. Client events are labeled with
+          reconnect/authentication behavior. Client events are labeled with{" "}
           <Inline>observation_source: &quot;client&quot;</Inline> and do not inflate the
           server-only aggregate or Tool Quality metrics. Malformed, notification,
           unmatched, and duplicate messages produce diagnostics only, and capture stays
@@ -106,7 +106,7 @@ await client.connect(adapter.wrapTransport(httpTransport));
           If your host application owns an MCP authorization flow, record only its
           final HTTP authorization outcome with <Inline>recordAuthorizationOutcome</Inline>.
           The helper accepts <Inline>401</Inline> and <Inline>403</Inline> only, and
-          emits metadata that distinguishes <Inline>unauthorized</Inline> from
+          emits metadata that distinguishes <Inline>unauthorized</Inline> from{" "}
           <Inline>forbidden</Inline>. It does not discover providers, exchange or
           refresh tokens, follow authorization URLs, or accept challenge headers.
         </Para>
@@ -148,7 +148,7 @@ export default withTrackMCP(server, {
       <DocSection id="verify-first-event" title="Verify your first event">
         <Para>
           Set <Inline>TRACKMCP_KEY</Inline> in the same process that runs your MCP
-          server, restart it, and make one real tool call. Then run
+          server, restart it, and make one real tool call. Then run{" "}
           <Inline>npx @trackmcp/cli doctor</Inline> or open the dashboard and choose
           “Check for server activity”. The check never sends fake telemetry.
         </Para>
@@ -187,7 +187,7 @@ export default withTrackMCP(server, {
           Redaction runs in your process before anything is sent. The default{" "}
           <Inline>redacted</Inline> mode recursively removes common sensitive keys,
           scrubs binary/base64 resources, and bounds depth, breadth, strings, and bytes.
-          Use <Inline>metadata</Inline> when arguments and results must not be captured;
+          Use <Inline>metadata</Inline> when arguments and results must not be captured;{" "}
           <Inline>full</Inline> is opt-in but remains bounded.
         </Para>
         <Code>{`redact: ["args.email", "args.apiKey", "result.rawResponse"]
@@ -208,8 +208,8 @@ redactEvent: (event) => event // return null to drop this event
 
       <DocSection id="account-identity" title="Optional account identity">
         <Para>
-          If your server has already verified a tenant or account claim, pass a synchronous
-          <Inline>accountIdResolver</Inline>. TrackMCP hashes the bounded result locally into
+          If your server has already verified a tenant or account claim, pass a synchronous{" "}
+          <Inline>accountIdResolver</Inline>. TrackMCP hashes the bounded result locally into{" "}
           <Inline>account_key</Inline>; it never parses bearer tokens or infers identity from
           MCP client metadata. Resolver failures are fail-open and remain unresolved.
         </Para>
@@ -255,14 +255,14 @@ redactEvent: (event) => event // return null to drop this event
 
       <DocSection title="Intent and missing capabilities">
         <Para>
-          Intent is opt-in context, not an inference. Compatible object-shaped
+          Intent is opt-in context, not an inference. Compatible object-shaped{" "}
           <Inline>tools/list</Inline> schemas receive an optional <Inline>context</Inline>
           field with a one-sentence description. TrackMCP strips that known field before
           the customer handler and labels it <Inline>context_parameter</Inline>.
           Clients that omit or ignore it can use <Inline>intentFallback</Inline>, whose
           value is labeled <Inline>fallback</Inline>. Values supplied by an external
-          application can be submitted with <Inline>intent_source</Inline> set to
-          <Inline>external_callback</Inline>. Unsafe or absent values are
+          application can be submitted with <Inline>intent_source</Inline> set to{" "}
+          <Inline>external_callback</Inline>. Unsafe or absent values are{" "}
           <Inline>missing</Inline>; no private reasoning is inspected.
         </Para>
         <Code>{`withTrackMCP(server, {
