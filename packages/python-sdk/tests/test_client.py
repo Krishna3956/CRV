@@ -686,6 +686,33 @@ class TrackMCPClientTest(TestCase):
         expected = {"schema_version", "event_id", "event_type", "service", "environment", "request_id", "session_id", "session_id_source", "correlation_handle", "correlation_handle_source", "observation_source", "context", "intent_source", "missing_capability", "tool_name", "started_at", "duration_ms", "payload_size_bytes", "payload_policy", "payload"}
         self.assertTrue(expected.issubset(set(TrackMCPEvent.__annotations__)))
 
+    def test_empty_optional_strings_are_dropped_and_request_id_is_generated(self):
+        # The ingest API rejects a batch when an optional string field carries
+        # "". The 2.x middleware reads mcp_method/request_id/client_name off the
+        # protocol context, so a missing value used to arrive as "" and the
+        # whole batch was refused with "request_id must be a non-empty string".
+        client = TrackMCP(TrackMCPOptions(api_key="tmcp_test", flush_interval_ms=60000))
+        client.capture({
+            "event_type": "protocol",
+            "mcp_method": "",
+            "request_id": "",
+            "session_id": "",
+            "client_name": "",
+            "started_at": "2026-01-01T00:00:00Z",
+        })
+        event = client._events[0]
+        self.assertNotIn("mcp_method", event)
+        self.assertNotIn("client_name", event)
+        self.assertNotIn("session_id", event)
+        self.assertEqual(event["session_id_source"], "missing")
+        self.assertTrue(event["request_id"])
+        self.assertIsInstance(event["request_id"], str)
+
+        client.capture({"event_type": "protocol", "request_id": "request-9", "started_at": "2026-01-01T00:00:00Z"})
+        self.assertEqual(client._events[1]["request_id"], "request-9")
+        self.assertNotEqual(client._events[0]["request_id"], client._events[1]["request_id"])
+        client._timer.cancel()
+
     def test_account_identity_resolver_is_hashed_and_fail_open(self):
         client = TrackMCP(TrackMCPOptions(
             api_key="tmcp_test",
