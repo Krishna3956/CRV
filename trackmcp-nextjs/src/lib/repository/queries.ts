@@ -1,3 +1,4 @@
+import { sitemapDescriptionIsSubstantial } from "@/lib/repository/sitemap-eligibility";
 import { getSupabase } from "./supabase";
 import { isBlocked } from "./blocked";
 import { githubPathFromToolSlug, inferCategory, normalizeCategory, toolSlug } from "./types";
@@ -408,7 +409,7 @@ const getCachedSitemapCatalog = unstable_cache(
     const supabase = getSupabase();
     if (!supabase) return null;
 
-    const rows: { repo_name: string | null; github_url: string; last_updated: string | null }[] = [];
+    const rows: { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null }[] = [];
     const maxRows = 50_000;
     const batchSize = TOOL_QUERY_BATCH_SIZE;
     const concurrency = 6;
@@ -423,7 +424,7 @@ const getCachedSitemapCatalog = unstable_cache(
         const cursor = start;
         return supabase
         .from("mcp_tools")
-        .select("id, repo_name, github_url, last_updated")
+        .select("id, repo_name, github_url, description, last_updated")
         .in("status", ["approved", "pending"])
         .order("stars", { ascending: false, nullsFirst: false })
         .order("id", { ascending: true })
@@ -433,7 +434,7 @@ const getCachedSitemapCatalog = unstable_cache(
       let sawRows = false;
       for (const { data, error } of batches) {
         if (error || !data) return null;
-        const batchRows = data as { repo_name: string | null; github_url: string; last_updated: string | null }[];
+        const batchRows = data as { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null }[];
         if (batchRows.length > 0) sawRows = true;
         rows.push(...batchRows);
       }
@@ -444,6 +445,10 @@ const getCachedSitemapCatalog = unstable_cache(
     const out: SitemapTool[] = [];
     for (const row of rows) {
       if (!row.repo_name || isBlocked(row.repo_name)) continue;
+      // Filter before deduping: when a repository has more than one row, the
+      // described one should decide whether its slug is offered, not whichever
+      // row happens to be read first.
+      if (!sitemapDescriptionIsSubstantial(row.description)) continue;
       const slug = toolSlug(row.github_url, row.repo_name);
       if (seen.has(slug)) continue;
       seen.add(slug);
