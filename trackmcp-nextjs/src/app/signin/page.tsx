@@ -229,7 +229,30 @@ export default function SignInPage({ initialMode = "signin" }: { initialMode?: "
     }
     const { error: authError } = authResult;
     if (authError) {
-      setError(authError.code === "email_not_confirmed" ? "Please verify your email address before signing in." : "That email and password combination didn’t work. Reset your password or create an account.");
+      if (authError.code === "email_not_confirmed") {
+        // The account exists but was never verified. The code screen only
+        // existed inside signup, so anyone who closed that tab was told to
+        // verify with no way to do it. Send a fresh code and take them there.
+        setEmail(normalizedEmail);
+        setRequestedEmail(normalizedEmail);
+        setCode("");
+        setStatus("idle");
+        setScreen("signup-code");
+        setError(`Your email still needs verifying. We sent a new code to ${normalizedEmail}.`);
+        try {
+          const result = await getSupabaseBrowser().auth.resend({ type: "signup", email: normalizedEmail });
+          if (result.error) {
+            setError(result.error.message || "Could not send a new code. Try again in a moment.");
+            setStatus("error");
+            return;
+          }
+          setResendIn(60);
+        } catch {
+          setStatus("error");
+        }
+        return;
+      }
+      setError("That email and password combination didn’t work. Reset your password or create an account.");
       setStatus("error");
       return;
     }
