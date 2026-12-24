@@ -4,10 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trackmcp"
-version = "0.1.17"
+version = "0.1.18"
 description = "Observability SDK for MCP servers"
 requires-python = ">=3.9"
 dependencies = ["mcp>=1.0"]
+
+[project.optional-dependencies]
+# mcp 2.x renamed FastMCP to MCPServer. The wrapper observes both APIs, so the
+# base install carries no upper bound and never downgrades a 2.x project; this
+# extra pins the 1.x line for anyone whose own server code imports FastMCP.
+fastmcp = ["mcp>=1.0,<2"]
 readme = "README.md"
 license = "MIT"
 keywords = ["mcp", "model-context-protocol", "observability", "analytics"]
