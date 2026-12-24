@@ -38,8 +38,13 @@ test("the CLI proxy page names the currently published CLI version", () => {
   // This page named 0.1.13 for two releases, and the version sat against the
   // following word ("cli@0.1.13package") because JSX drops a newline-only space
   // after an inline tag. Both are visible to a reader.
-  assert.match(cliDocs, new RegExp(`@trackmcp/cli@${cliVersion}`));
-  assert.doesNotMatch(cliDocs, /<Inline>@trackmcp\/cli@[0-9.]+<\/Inline>\n\s*package/);
+  assert.match(cliDocs, new RegExp(`@trackmcp/cli</Inline>`));
+  assert.match(cliDocs, new RegExp(`version ${cliVersion}`));
+  // Writing package@version as one token makes Cloudflare's email obfuscation
+  // rewrite it into an email link, so a reader without JavaScript sees a
+  // placeholder instead of the package name.
+  assert.doesNotMatch(cliDocs, /@trackmcp\/cli@[0-9.]+/);
+  assert.doesNotMatch(cliDocs, /<Inline>@trackmcp\/cli<\/Inline>\n\s*package/);
 });
 
 test("public quickstart explains the release-train boundary", () => {
