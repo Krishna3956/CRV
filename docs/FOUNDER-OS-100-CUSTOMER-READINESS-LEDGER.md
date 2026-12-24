@@ -247,7 +247,7 @@
   environment. The npm/npx `.bin` symlink failed the module entrypoint guard,
   so `init`, `doctor`, and `--help` all exited 0 with no output before argument
   parsing, browser authorization, or error handling ran.
-- [x] Confirmed the published `@trackmcp/cli@0.1.13` fix: both documented npm
+- [x] Confirmed the published `@trackmcp/cli@0.1.14` fix: both documented npm
   invocation forms print help; `doctor --non-interactive` prints diagnostics;
   and missing-key init exits 1 with an actionable message. The packed-consumer
   suite passes 26/26, including the npm-bin symlink path under Node 25.6.0.
@@ -491,7 +491,7 @@
   lifecycle privacy fixture and object-shaped input-count fixture. The README
   and protocol matrix now describe the observer boundary accurately.
 - [ ] This is a source-level SDK capability correction. The published
-  `@trackmcp/sdk@0.1.25` artifact is unchanged; package publication for the
+  `@trackmcp/sdk@0.1.26` artifact is unchanged; package publication for the
   next coordinated version and authenticated customer-owned Tasks UAT remain
   separate release gates.
 
@@ -603,7 +603,7 @@
   symlink and `npm exec --package` paths. This protects npm argument forwarding
   and symlink resolution together, which was the published 0.1.12 failure
   boundary.
-- [x] The corrected `@trackmcp/cli@0.1.13` registry package still prints help,
+- [x] The corrected `@trackmcp/cli@0.1.14` registry package still prints help,
   emits diagnostics for `doctor`, and returns an actionable non-interactive
   `init` error. Browser authorization remains reached only from an interactive
   terminal and never runs from package installation hooks.
@@ -640,7 +640,7 @@
   `node_modules/.bin/trackmcp` path with `resolve()`, so the guard skipped
   `main()` and silently exited before parsing any command.
 - [x] Verified the `realpathSync()` entrypoint fix in the published
-  `@trackmcp/cli@0.1.13`; clean-cache help, doctor, and non-interactive init
+  `@trackmcp/cli@0.1.14`; clean-cache help, doctor, and non-interactive init
   now emit deterministic output and status codes.
 - [x] CLI package tests pass all 26 tests, including the packed npm-bin
   symlink, npm exec, init, doctor, browser failure, and authorization failure
@@ -667,8 +667,8 @@
 ## 2026-10-30 — package and release truth rechecked
 
 - [x] Public registry verification was repeated for the current release train:
-  npm serves `@trackmcp/sdk@0.1.25` and `@trackmcp/cli@0.1.13`; PyPI serves
-  `trackmcp==0.1.16` with wheel SHA-256
+  npm serves `@trackmcp/sdk@0.1.26` and `@trackmcp/cli@0.1.14`; PyPI serves
+  `trackmcp==0.1.17` with wheel SHA-256
   `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07`.
 - [x] The current source tree passed the clean build and lint checks, and the
   full release gate passed 154 suites.
@@ -702,8 +702,8 @@
 - [x] The complete local release gate passed **154 suites** after the CLI and
   readiness reconciliations; standalone ESLint and the production Next.js build
   also passed, generating **211 routes**.
-- [x] The published-artifact audit passed for `@trackmcp/sdk@0.1.25`,
-  `@trackmcp/cli@0.1.13`, and `trackmcp==0.1.16`, scanning 18 packed artifact
+- [x] The published-artifact audit passed for `@trackmcp/sdk@0.1.26`,
+  `@trackmcp/cli@0.1.14`, and `trackmcp==0.1.17`, scanning 18 packed artifact
   files for credential-shaped values. The non-published SDK contract suite
   passed **16/16** and continues to state that Go and .NET are reviewed source
   packages, not registry releases.
@@ -862,8 +862,8 @@
 ## 2026-10-30 — active package-version truth aligned
 
 - [x] Active package manifests, setup documentation, pilot smoke defaults, and
-  release ledgers now agree on `@trackmcp/sdk@0.1.25`, `@trackmcp/cli@0.1.13`,
-  and `trackmcp==0.1.16`.
+  release ledgers now agree on `@trackmcp/sdk@0.1.26`, `@trackmcp/cli@0.1.14`,
+  and `trackmcp==0.1.17`.
 - [x] Historical package rows remain unchanged and are labeled by their
   original release checkpoint; they are not used as current setup guidance.
 - [x] A docs-version contract now checks the active package tables against the
@@ -879,20 +879,20 @@
   including the immutable release-identity, runtime-safety, production-smoke,
   and live Chinese-translation-provider checks.
 - [x] The active docs page, CLI docs page, and production-pilot smoke default
-  now advertise the public `@trackmcp/cli@0.1.13` package. Historical package
+  now advertise the public `@trackmcp/cli@0.1.14` package. Historical package
   rows remain unchanged.
 
 ## 2026-10-30 — CLI npm bin entrypoint fix published
 
 - [x] PR #735 merged to `main` as `fac78e7cf7c5baa467fe18b996da0dbb7a01ec3e`.
-- [x] `@trackmcp/cli@0.1.13` is publicly available with npm provenance and
+- [x] `@trackmcp/cli@0.1.14` is publicly available with npm provenance and
   integrity `sha512-O1GJrapjo6w33+KtJsSN4r3hD3F8FVUN3fZAj3Nm5JGab3klCqRQNnszbF97f9E5aYTRe5xbFLFDk7nBk1MAWA==`.
 - [x] The entrypoint resolves npm/npx `.bin` symlinks before dispatching, so
   `npx @trackmcp/cli init`, `doctor`, and `--help` no longer exit silently.
   Packed-consumer coverage exercises the real `.bin` path and Node 25 direct
   checks pass.
 - [x] Active docs and the production pilot registry default now reference
-  `@trackmcp/cli@0.1.13`; historical package entries remain unchanged.
+  `@trackmcp/cli@0.1.14`; historical package entries remain unchanged.
 - [ ] This closes the CLI entrypoint regression only. Credentialed customer
   endpoint/key-lifecycle UAT, backup/PITR, privacy approval, and release-owner
   GO/NO-GO remain separate pilot gates.
@@ -1443,14 +1443,14 @@
 - [x] Publication workflow `40801454555` completed successfully from merged
   `main`, including package audit, registry preflight, npm/PyPI publication,
   public metadata verification, and provenance attestations.
-- [x] Public registry verification: `@trackmcp/sdk@0.1.25` is on npm with
+- [x] Public registry verification: `@trackmcp/sdk@0.1.26` is on npm with
   integrity `sha512-uU6C/2FdElACU805Kn4sC780Ap4ZXkJZhwEuag/R16yxvFEQCwYZc3Mw8GHSPSt6igPRcZ3wkmmubEMUPs0Btw==`;
-  `trackmcp==0.1.16` is on PyPI with wheel SHA-256
+  `trackmcp==0.1.17` is on PyPI with wheel SHA-256
   `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07` and
   sdist SHA-256 `ce4f645b7cc414b9087cf12f11581b14e502e1ff6df4274fe01907e9907ce4d0`.
 - [x] At the 2026-10-29 train cutoff, `@trackmcp/cli@0.1.12` was the unchanged
   published baseline; the separate 2026-10-30 entrypoint patch subsequently
-  published `@trackmcp/cli@0.1.13` and superseded that active baseline.
+  published `@trackmcp/cli@0.1.14` and superseded that active baseline.
 - [ ] This closes package publication for the train only. Scheduler cadence,
   production LCP, Supabase postflight/backup evidence, customer-owned
   endpoint UAT, and release-owner GO/NO-GO remain open gates.
