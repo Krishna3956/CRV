@@ -36,6 +36,8 @@ export default function PythonDocsPage() {
           from your authenticated <a href="/dashboard" className="font-medium text-brand-strong underline">workspace dashboard</a> and keep it in the same environment that runs your server.
         </Para>
         <Code>{`python3 -m pip install trackmcp
+# On a project whose own server code imports FastMCP, pin the 1.x line:
+python3 -m pip install "trackmcp[fastmcp]"
 # or: uv add trackmcp / poetry add trackmcp`}</Code>
         <Code>{`trackmcp init
 # SSH or CI:
@@ -50,10 +52,15 @@ trackmcp doctor`}</Code>
           API key. Your tools stay exactly as they are.
         </Para>
         <Code>{`import os
-from mcp.server.fastmcp import FastMCP
 from trackmcp import with_trackmcp
 
+# mcp 1.x
+from mcp.server.fastmcp import FastMCP
 server = FastMCP("acme-mcp-server")
+
+# mcp 2.x, where FastMCP was renamed
+# from mcp.server.mcpserver import MCPServer
+# server = MCPServer("acme-mcp-server")
 
 app = with_trackmcp(
     server,
@@ -114,7 +121,7 @@ app = with_trackmcp(
     max_payload_bytes=32768,         # final serialized payload budget
     transport="streamable_http",     # stdio | streamable_http | sse | custom
     server_version="2026.10.26",      # bounded release metadata (optional)
-    sdk_version="0.1.17",             # bounded release metadata (optional)
+    sdk_version="0.1.18",             # bounded release metadata (optional)
     deployment_id="deploy-42",        # bounded release metadata (optional)
     endpoint="https://trackmcp.com/api/v1/ingest",  # compatible ingest endpoint override
 )`}</Code>
