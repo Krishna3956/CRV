@@ -30,10 +30,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # npm trusted publishing (OIDC) needs npm 11.5.1 or newer; the Node 22
+      # image ships an older CLI, and an older CLI silently falls back to the
+      # token path, which is why a dead NPM_TOKEN surfaced as a 404 on publish.
+      - name: Upgrade npm for trusted publishing
+        run: npm install --global npm@latest && npm --version
       - name: Require reviewed release-train confirmation
         run: |
           if [[ "${{ inputs.confirm }}" != "RELEASE_TRAIN_APPROVED" ]]; then
@@ -91,8 +95,6 @@ jobs:
       - name: Publish TypeScript SDK
         if: inputs.package == 'typescript' || inputs.package == 'typescript-python' || inputs.package == 'all'
         working-directory: trackmcp-nextjs/packages/typescript-sdk
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           # The SDK's Node/Next boundary test resolves the web app's pinned
           # Next.js dependency from the parent workspace. Install that clean
@@ -127,8 +129,6 @@ jobs:
       - name: Verify TypeScript SDK registry publication
         if: inputs.package == 'typescript' || inputs.package == 'typescript-python' || inputs.package == 'all'
         working-directory: trackmcp-nextjs/packages/typescript-sdk
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
@@ -155,8 +155,6 @@ jobs:
       - name: Publish TrackMCP CLI
         if: inputs.package == 'cli' || inputs.package == 'all'
         working-directory: trackmcp-nextjs/packages/cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           npm ci
           npm test
