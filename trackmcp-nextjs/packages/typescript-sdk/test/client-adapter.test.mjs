@@ -52,8 +52,12 @@ test("roots and logging capability advertisements stay metadata-only", () => {
 
 test("pins the MCP dependency and exposes the adapter only through the Node export condition", async () => {
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(packageJson.peerDependencies["@modelcontextprotocol/sdk"], "1.32.2");
-  assert.equal(packageJson.devDependencies["@modelcontextprotocol/sdk"], "1.32.2");
+  // A peer pin makes the documented install fail for any project already on a
+  // newer 1.32.x, so the peer is a range on the reviewed line and the
+  // devDependency follows it. The resolved version is checked by the lockfile.
+  const peer = packageJson.peerDependencies["@modelcontextprotocol/sdk"];
+  assert.match(peer, /^\^1\.32\.\d+$/);
+  assert.equal(packageJson.devDependencies["@modelcontextprotocol/sdk"], peer);
   assert.equal(packageJson.exports["./client-adapter"].node, "./dist/client-adapter.js");
   assert.equal(packageJson.exports["./client-adapter"].browser, undefined);
   assert.equal(packageJson.exports["./client-adapter"].default, null);
