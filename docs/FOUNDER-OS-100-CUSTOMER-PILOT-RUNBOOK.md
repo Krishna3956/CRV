@@ -1,9 +1,7 @@
 # Founder OS 100-customer pilot runbook
 
 Status: review-ready runbook. This document does not execute a deployment,
-publish a package, or run SQL. Current published train: `@trackmcp/sdk@0.1.25`,
-`@trackmcp/cli@0.1.13`, and `trackmcp==0.1.16`; section 9 records the earlier
-publication and is left as it happened.
+publish a package, or run SQL.
 
 The pilot is approved only when every required gate has an evidence link,
 timestamp, release SHA, operator, and redacted test workspace identifier. A
@@ -161,9 +159,9 @@ and rate-limit false positives.
 
 ## 9. Package publication and clean consumers
 
-The reviewed TypeScript SDK release is `@trackmcp/sdk@0.1.25`, while the
+The reviewed TypeScript SDK release is `@trackmcp/sdk@0.1.26`, while the
 current coordinated release train contains
-`@trackmcp/cli@0.1.13` and `trackmcp==0.1.15`; registry checksums,
+`@trackmcp/cli@0.1.14` and `trackmcp==0.1.17`; registry checksums,
 provenance, and clean-consumer downloads are recorded in the package
 readiness file. The preceding published train was `@trackmcp/sdk@0.1.20`,
 `@trackmcp/cli@0.1.10`, and `trackmcp==0.1.12`; it remains historical. The
