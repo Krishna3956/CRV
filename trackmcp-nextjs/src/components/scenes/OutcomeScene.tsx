@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Check } from "lucide-react";
 import { DotGrid } from "../DotGrid";
+import { formatCount } from "../../lib/format/number";
 
 /* Outcomes scene: a completion funnel (started → reached a tool → completed a
    workflow) beside returning usage and the most-completed workflow. A guided
@@ -208,7 +209,7 @@ function CountUp({
     return () => cancelAnimationFrame(raf);
   }, [run, to, still]);
   const shown = still ? to : run ? n : 0;
-  return <>{percent ? `${shown}%` : shown.toLocaleString()}</>;
+  return <>{percent ? `${shown}%` : formatCount(shown)}</>;
 }
 
 /* short vertical flow indicator between funnel stages */
