@@ -33,6 +33,11 @@ export async function proxy(request: NextRequest) {
     const cookieOptions = host.endsWith(".trackmcp.com") || host === "trackmcp.com"
       ? { domain: ".trackmcp.com", path: "/", sameSite: "lax" as const, secure: true }
       : undefined;
+    // The marketing homepage has no session to refresh. Skipping the
+    // Supabase auth round trip keeps a public page from costing a network
+    // call on the single-vCPU origin for every visitor.
+    if (request.nextUrl.pathname === "/") return response;
+
     const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
       ...(cookieOptions ? { cookieOptions } : {}),
       cookies: {
