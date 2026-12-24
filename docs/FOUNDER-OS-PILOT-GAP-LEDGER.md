@@ -199,7 +199,7 @@ Status: active autonomous audit, started 2026-10-21.
 
 ## 2026-10-29 — coordinated SDK release candidate prepared
 
-- [x] The reviewed source candidate is `@trackmcp/sdk@0.1.26` (release candidate `0.1.25`, published `0.1.26`) and `trackmcp==0.1.20` (release candidate `0.1.16`, published `0.1.19`). It
+- [x] The reviewed source candidate is `@trackmcp/sdk@0.1.26` (release candidate `0.1.25`, published `0.1.26`) and `trackmcp==0.1.20` (release candidate `0.1.16`, published `0.1.20`). It
   batches the edge-compatible ingest user-agent fix
   across the TypeScript and Python artifacts instead of publishing a separate
   micro-release for each source change.
