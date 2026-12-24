@@ -43,7 +43,7 @@ jobs:
           cd "$GITHUB_WORKSPACE/packages/python-sdk"
           python -m build --wheel >/dev/null
           set +e
-          OUT=$(python -m twine upload --non-interactive dist/*.whl 2>&1)
+          OUT=$(python -m twine upload --verbose --non-interactive dist/*.whl 2>&1)
           STATUS=$?
           set -e
           echo "$OUT" | tail -6
