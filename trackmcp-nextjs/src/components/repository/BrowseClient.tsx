@@ -13,6 +13,7 @@ import { CategoryFilter } from "./CategoryFilter";
 import { SubmitToolDialog } from "./SubmitToolDialog";
 import { ToolCard } from "./ToolCard";
 import { EarlyAccessButton } from "@/components/EarlyAccessButton";
+import { formatCount } from "../../lib/format/number";
 
 /* Browse view for the MCP directory: search, category, sort, and "Reveal more"
    pagination — ported from the live home-client, restyled to TrackMCP. Initial
@@ -383,7 +384,7 @@ export function BrowseClient({
         <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
             <p className="text-[18px] font-semibold text-ink">
-              {activeFilters ? `${availableLabel.toLocaleString()} matching` : "MCP servers and tools"}
+              {activeFilters ? `${formatCount(availableLabel)} matching` : "MCP servers and tools"}
             </p>
             {serverSearchActive && search.loading && (
               <span className="text-[12.5px] text-muted">Searching…</span>
