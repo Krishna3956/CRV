@@ -12,6 +12,7 @@
     "lint": "eslint",
     "test:mcp-tester": "node --experimental-strip-types --test src/lib/mcp-tester/engine.test.ts src/lib/mcp-tester/notifications.test.ts",
     "test:submission-attribution": "node --experimental-strip-types --test src/lib/submission-attribution.test.ts src/lib/submission-attribution-migration.test.mjs src/components/repository/SubmitClient.contract.test.mjs",
+    "test:listing-email": "node --experimental-strip-types --test src/lib/notifications/listing-email.test.ts",
     "test:metric-contract": "node --experimental-strip-types --test src/lib/telemetry/metric-definitions.test.ts",
     "test:semantic-contract": "node --experimental-strip-types --test src/lib/telemetry/semantic.test.ts",
     "test:account-identity-migration": "node --test src/lib/telemetry/account-identity-migration.test.mjs",
