@@ -108,7 +108,7 @@ export function HomepageDashboardDemo() {
             onRevokeKey={() => undefined}
             onRotateKey={() => undefined}
             onDismissKey={() => undefined}
-            onRefresh={() => undefined}
+            onRefresh={async () => undefined}
             onCreateWorkspace={() => undefined}
             onSelectWorkspace={() => undefined}
             onSignOut={() => undefined}
