@@ -18,12 +18,16 @@ test("direct framework and MCP SDK pins agree with the lockfiles", async () => {
     readJson("packages/typescript-sdk/package-lock.json"),
   ]);
 
-  assert.equal(webPackage.dependencies.next, "16.4.2");
-  assert.equal(webPackage.devDependencies["eslint-config-next"], "16.4.2");
+  // 16.4.5 is the first release that carries the fixes for the 16.4.2
+  // advisories (image-optimization SVG rejection, HttpOnly cookie exposure on
+  // Edge routes, cross-client response injection, and the use-cache/cache-key
+  // disclosure and poisoning set).
+  assert.equal(webPackage.dependencies.next, "16.4.5");
+  assert.equal(webPackage.devDependencies["eslint-config-next"], "16.4.5");
   assert.equal(webPackage.devDependencies["@modelcontextprotocol/sdk"], "1.32.2");
   assert.equal(webLock.packages[""].dependencies.next, webPackage.dependencies.next);
   assert.equal(webLock.packages[""].devDependencies["@modelcontextprotocol/sdk"], "1.32.2");
-  assert.equal(webLock.packages["node_modules/next"].version, "16.4.2");
+  assert.equal(webLock.packages["node_modules/next"].version, "16.4.5");
   assert.equal(webLock.packages["node_modules/@modelcontextprotocol/sdk"].version, "1.32.2");
   assert.equal(webPackage.overrides["@hono/node-server"], "2.1.5");
   assert.equal(webLock.packages["node_modules/@hono/node-server"].version, "2.1.5");
