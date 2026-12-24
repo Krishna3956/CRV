@@ -353,7 +353,10 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
     if (LOCAL_DASHBOARD_BYPASS) return;
     try {
       const [fresh] = await Promise.all([loadAnalytics(days, selectedWorkspaceId || undefined), loadToolQuality(days, selectedWorkspaceId || undefined)]);
-      return { total_events: typeof fresh?.total_events === "number" ? fresh.total_events : null };
+      return {
+        total_events: typeof fresh?.total_events === "number" ? fresh.total_events : null,
+        services: Array.isArray(fresh?.services) ? fresh.services : [],
+      };
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not refresh analytics.");
       return { total_events: null };
