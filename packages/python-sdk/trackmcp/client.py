@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import hashlib
 import inspect
 import json
@@ -401,6 +402,23 @@ class TrackMCP:
             self._timer = threading.Timer(options.flush_interval_ms / 1000, self._scheduled_flush)
             self._timer.daemon = True
             self._timer.start()
+            # A short-lived script (a CLI run, a smoke test, a server that exits
+            # after one call) can finish inside the flush interval, and the
+            # daemon timer never gets to run. Flush what is queued when the
+            # interpreter exits so the last events are not silently lost.
+            try:
+                atexit.register(self._flush_on_exit)
+            except Exception:
+                pass
+
+    def _flush_on_exit(self) -> None:
+        try:
+            with self._lock:
+                if not self._events:
+                    return
+            self.flush()
+        except Exception:
+            pass
 
     def capture(self, event: Dict[str, Any], correlation_handle: Optional[str] = None, correlation_source: Optional[TrackMCPCorrelationHandleSource] = None) -> None:
         if self.options.disabled or random.random() > max(0, min(1, self.options.sample_rate)):
