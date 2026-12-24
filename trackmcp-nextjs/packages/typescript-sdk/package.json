@@ -48,7 +48,8 @@
     "pretest": "npm run build",
     "prepublishOnly": "npm run build",
     "test": "node --test test/*.test.mjs",
-    "test:packed-consumer": "npm run build && node --test test/packed-consumer.test.mjs"
+    "test:packed-consumer": "npm run build && node --test test/packed-consumer.test.mjs",
+    "prebuild": "node scripts/sync-version.mjs"
   },
   "engines": {
     "node": ">=18"
