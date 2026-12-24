@@ -23,7 +23,7 @@ export default function DemoDashboard() {
       onRevokeKey={() => {}}
       onRotateKey={() => {}}
       onDismissKey={() => {}}
-      onRefresh={() => {}}
+      onRefresh={async () => {}}
       onCreateWorkspace={() => {}}
       onSelectWorkspace={() => {}}
       onSignOut={() => {}}
