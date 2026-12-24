@@ -6014,10 +6014,10 @@ function SetupView({
               <div className="border border-line bg-paper p-3 sm:col-span-2">
                 <p className="dashboard-label text-faint">Deployment linkage</p>
                 <p className="mt-2 text-sm font-semibold text-ink">
-                  {analytics.deployment_summary ? `${fmt(analytics.deployment_summary.observed_deployments)} observed deployment signals` : "No deployment linkage observed yet"}
+                  {analytics?.deployment_summary ? `${fmt(analytics.deployment_summary.observed_deployments)} observed deployment signals` : "No deployment linkage observed yet"}
                 </p>
                 <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                  {analytics.deployment_summary ? `${fmt(analytics.deployment_summary.linked_events)} events included deployment linkage. This is not release health.` : "No deployment identifier was reported in this window."}
+                  {analytics?.deployment_summary ? `${fmt(analytics.deployment_summary.linked_events)} events included deployment linkage. This is not release health.` : "No deployment identifier was reported in this window."}
                 </p>
               </div>
             </div>
