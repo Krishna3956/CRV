@@ -43,3 +43,16 @@ export function setupConnectionState(input: {
   if (!input.mcpMethodObserved || !input.transportObserved || !input.privacyPolicyApplied) return "connected_limited_coverage";
   return "connected";
 }
+
+/**
+ * Privacy evidence is about what was actually retained. A declared
+ * payload_policy is direct evidence; an event that stored no payload has
+ * nothing to redact and is not missing evidence. Treating that case as missing
+ * marked every hand-written or metadata-only event as limited coverage.
+ */
+export function privacyEvidenceApplied(input: { hasEvent: boolean; payloadPolicy?: unknown; retainedPayloadBytes?: unknown }): boolean {
+  if (!input.hasEvent) return false;
+  if (typeof input.payloadPolicy === "string" && input.payloadPolicy.length > 0) return true;
+  const bytes = typeof input.retainedPayloadBytes === "number" ? input.retainedPayloadBytes : null;
+  return bytes === null || bytes === 0;
+}
