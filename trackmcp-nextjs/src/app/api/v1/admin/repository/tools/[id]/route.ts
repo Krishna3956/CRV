@@ -1,14 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
-import { sendListingDecisionEmail, type SendResult } from "@/lib/notifications/listing-email";
+import { sendListingRemovedEmail } from "@/lib/notifications/listing-removed";
+import type { SendResult } from "@/lib/notifications/listing-email";
 import { getSupabaseAdmin } from "@/lib/repository/supabase";
 import { toolSlug } from "@/lib/repository/types";
 
 const SAFE_FIELDS = ["repo_name", "description", "topics", "language", "category", "meta_description", "status"] as const;
-// submitter_email is read for the takedown email and deliberately kept out of
-// SAFE_SELECT's response snapshot: an admin API must not echo addresses back.
-const SAFE_SELECT = "id,repo_name,description,github_url,topics,language,category,meta_description,status,updated_at,submitter_email";
+const SAFE_SELECT = "id,repo_name,description,github_url,topics,language,category,meta_description,status,updated_at";
 const VALID_STATUSES = new Set(["pending", "approved", "archived"]);
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -154,14 +153,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const nextStatus = typeof validation.changes.status === "string" ? validation.changes.status : previousStatus;
   let notification: SendResult | null = null;
   if (nextStatus === "archived" && previousStatus !== "archived") {
-    notification = await sendListingDecisionEmail({
-      to: String((current as { submitter_email?: string | null }).submitter_email ?? ""),
-      email: {
-        decision: "removed",
-        repoName: updated.repo_name || "your tool",
-        listingUrl: `${process.env.NEXT_PUBLIC_SITE_URL || "https://trackmcp.com"}/tool/${slug}`,
-      },
-      idempotencyKey: `listing-${id}-removed`,
+    // The recipient is resolved inside the notification module so this route
+    // stays free of submitter addresses.
+    notification = await sendListingRemovedEmail({
+      toolId: id,
+      repoName: updated.repo_name || "your tool",
+      listingUrl: `${process.env.NEXT_PUBLIC_SITE_URL || "https://trackmcp.com"}/tool/${slug}`,
     });
   }
   revalidatePath(`/tool/${slug}`);
