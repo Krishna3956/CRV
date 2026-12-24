@@ -143,7 +143,7 @@ export function SubmitClient() {
         </span>
         <h2 className="mt-5 text-[24px] font-medium text-ink">Thank you!</h2>
         <p className="mt-2 text-[15px] leading-relaxed text-muted">
-          Your tool has been submitted. We&apos;ll review it and email you a confirmation.
+          Your tool has been submitted and is in review. It appears in the directory once it is approved.
         </p>
         <Link
           href="/repository"
@@ -256,17 +256,16 @@ export function SubmitClient() {
               {email.trim().length > 0 && (
                 <div>
                   <label htmlFor="source" className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-body">
-                    How did you hear about TrackMCP? <span className="text-amber-600">*</span>
+                    How did you hear about TrackMCP? <span className="text-[12px] font-normal text-faint">optional</span>
                   </label>
                   <div className="relative">
                     <select
                       id="source"
-                      required
                       value={selfReportedSource}
                       onChange={(e) => setSelfReportedSource(e.target.value)}
                       className="w-full appearance-none rounded-lg border border-line-strong bg-white px-3.5 py-3 pr-10 text-[14.5px] text-ink outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20"
                     >
-                      <option value="" disabled>Select the closest source</option>
+                      <option value="">Prefer not to say</option>
                       <option value="google">Google or another search engine</option>
                       <option value="chatgpt">ChatGPT or another AI assistant</option>
                       <option value="github">GitHub</option>
@@ -302,7 +301,7 @@ export function SubmitClient() {
 
               <div className="flex items-center justify-center gap-2 text-[12px] text-muted">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-                Secure submission · No spam · Instant confirmation
+                Secure submission · reviewed before it goes live
               </div>
             </form>
           </div>
