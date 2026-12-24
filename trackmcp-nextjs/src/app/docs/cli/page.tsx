@@ -27,7 +27,7 @@ export default function CliDocsPage() {
 npx @trackmcp/cli proxy -- npx my-mcp-server`}</Code>
       <Para>
         The separator is required. Everything after <Inline>--</Inline> is the child
-        command and its arguments. Use <Inline>--service</Inline>,
+        command and its arguments. Use <Inline>--service</Inline>,{" "}
         <Inline>--environment</Inline>, and <Inline>--endpoint</Inline> to provide
         bounded metadata and the HTTPS ingest endpoint when those values are not
         supplied by your release defaults.
