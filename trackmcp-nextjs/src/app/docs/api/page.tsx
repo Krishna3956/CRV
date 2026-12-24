@@ -93,8 +93,8 @@ export default function ApiDocsPage() {
 
       <DocSection title="OpenTelemetry interoperability">
         <Para>
-          If you already emit OpenTelemetry spans, TrackMCP accepts a narrow
-          <Inline>OTLP/HTTP JSON or protobuf</Inline> adapter at
+          If you already emit OpenTelemetry spans, TrackMCP accepts a narrow{" "}
+          <Inline>OTLP/HTTP JSON or protobuf</Inline> adapter at{" "}
           <Inline>/api/v1/otel/v1/traces</Inline>. Send the same workspace bearer key
           and only MCP-relevant metadata is mapped: operation, tool name, protocol,
           transport, session/request identifiers, client metadata, timing, and status.
@@ -183,8 +183,8 @@ export default function ApiDocsPage() {
           observations rather than inferred entities.
         </Para>
         <Para>
-          Tool projections remain bounded for predictable response sizes. Add
-          <Inline>limit</Inline> (1–100) to opt into paging; follow the opaque
+          Tool projections remain bounded for predictable response sizes. Add{" "}
+          <Inline>limit</Inline> (1–100) to opt into paging; follow the opaque{" "}
           <Inline>page.next_cursor</Inline> until it is <Inline>null</Inline>. Existing
           requests without <Inline>limit</Inline> retain the original response shape.
         </Para>
@@ -199,7 +199,7 @@ export default function ApiDocsPage() {
 
       <DocSection title="Trace response">
         <Para>
-          <Inline>GET /api/v1/traces</Inline> requires <Inline>session_id</Inline> or
+          <Inline>GET /api/v1/traces</Inline> requires <Inline>session_id</Inline> or{" "}
           <Inline>correlation_handle</Inline> and returns only events belonging to the
           authenticated workspace and session scope supplied by the caller. Browser
           sessions must also provide <Inline>workspace_id</Inline>; a handle is never treated as a
@@ -236,7 +236,7 @@ export default function ApiDocsPage() {
 
       <DocSection title="Client observation provenance">
         <Para>
-          The optional Node client adapter emits the same canonical event types with
+          The optional Node client adapter emits the same canonical event types with{" "}
           <Inline>observation_source: &quot;client&quot;</Inline>; server SDK events are
           emitted with <Inline>&quot;server&quot;</Inline>. This top-level field is
           persisted and returned in trace events. Legacy events without the versioned
@@ -319,11 +319,11 @@ export default function ApiDocsPage() {
 
       <DocSection title="Intent and missing-capability signals">
         <Para>
-          Events may include bounded <Inline>context</Inline> and an explicit
-          <Inline>intent_source</Inline>: <Inline>context_parameter</Inline>,
-          <Inline>external_callback</Inline>, <Inline>fallback</Inline>, or
-          <Inline>missing</Inline>. Analytics responses include counts by source in
-          <Inline>intent_sources</Inline> and explicit missing-tool reports in
+          Events may include bounded <Inline>context</Inline> and an explicit{" "}
+          <Inline>intent_source</Inline>: <Inline>context_parameter</Inline>,{" "}
+          <Inline>external_callback</Inline>, <Inline>fallback</Inline>, or{" "}
+          <Inline>missing</Inline>. Analytics responses include counts by source in{" "}
+          <Inline>intent_sources</Inline> and explicit missing-tool reports in{" "}
           <Inline>missing_capabilities</Inline>. These fields never represent private
           model reasoning or an inferred user goal.
         </Para>
