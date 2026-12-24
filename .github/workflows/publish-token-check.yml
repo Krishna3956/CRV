@@ -46,9 +46,9 @@ jobs:
           set -e
           echo "$OUT" | tail -6
           if echo "$OUT" | grep -qi "already exists"; then
-            echo "PYPI_TOKEN=alive (the registry rejected a duplicate only after authenticating)"
+            echo "PyPI token result: alive, because the registry rejected a duplicate only after authenticating."
           elif [ "$STATUS" -eq 0 ]; then
-            echo "PYPI_TOKEN=alive (upload accepted)"
+            echo "PyPI token result: alive, the upload was accepted."
           else
-            echo "PYPI_TOKEN=NOT VERIFIED"
+            echo "PyPI token result: not verified, see the registry response above."
           fi
