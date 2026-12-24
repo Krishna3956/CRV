@@ -181,7 +181,7 @@ app = with_trackmcp(
       <DocSection id="verify-data" title="Verify your first event">
         <Para>
           After starting the instrumented server, make one real tool call from your
-          MCP client. Return to the dashboard and choose Check for data. A successful
+          MCP client. Return to the dashboard and choose Check for server activity. A successful
           connection shows an event, a session, the discovered catalog, and the
           client name when the client provides one.
         </Para>
