@@ -93,7 +93,7 @@ function containsIpAddress(value: string): boolean {
 
 export type EventValidationResult =
   | { ok: true; event: CanonicalTrackMCPEvent }
-  | { ok: false; reason: string; eventId?: string };
+  | { ok: false; reason: string; errors?: string[]; missingFields?: string[]; eventId?: string };
 
 export function deduplicateEvents(events: readonly CanonicalTrackMCPEvent[], existingIds: ReadonlySet<string> = new Set()) {
   const seen = new Set<string>();
@@ -272,17 +272,41 @@ export function sanitizeIntentText(value: unknown): string | undefined {
 }
 
 export function normalizeTrackMCPEvent(value: unknown): EventValidationResult {
-  if (!isRecord(value)) return { ok: false, reason: "event must be an object" };
+  if (!isRecord(value)) return { ok: false, reason: "event must be an object", errors: ["event must be an object"], missingFields: [] };
   const event = value as Partial<TrackMCPEvent> & Record<string, unknown>;
   const eventId = typeof event.event_id === "string" ? event.event_id : undefined;
-  if (!eventId || !EVENT_ID.test(eventId)) return { ok: false, reason: "event_id must be a non-empty valid identifier", eventId };
+  // Collect every missing required field before returning so a caller fixing a
+  // hand-written payload sees the whole list in one response instead of one
+  // field per attempt.
+  const requiredErrors: string[] = [];
+  const missingFields: string[] = [];
+  if (!eventId || !EVENT_ID.test(eventId)) {
+    requiredErrors.push("event_id must be a non-empty valid identifier");
+    missingFields.push("event_id");
+  }
   if (typeof event.event_type !== "string" || !EVENT_TYPES.includes(event.event_type as TrackMCPEventType)) {
-    return { ok: false, reason: "event_type is not supported", eventId };
+    requiredErrors.push("event_type is not supported");
+    if (event.event_type === undefined || event.event_type === null || event.event_type === "") missingFields.push("event_type");
   }
   for (const field of ["service", "environment"] as const) {
-    if (!isString(event[field])) return { ok: false, reason: `${field} must be a non-empty string`, eventId };
+    if (!isString(event[field])) {
+      requiredErrors.push(`${field} must be a non-empty string`);
+      missingFields.push(field);
+    }
   }
-  if (!isIsoTimestamp(event.started_at)) return { ok: false, reason: "started_at must be an ISO-8601 timestamp", eventId };
+  if (!isIsoTimestamp(event.started_at)) {
+    requiredErrors.push("started_at must be an ISO-8601 timestamp");
+    missingFields.push("started_at");
+  }
+  if (requiredErrors.length) {
+    return {
+      ok: false,
+      reason: requiredErrors.join("; "),
+      errors: requiredErrors,
+      missingFields,
+      eventId,
+    };
+  }
   const optionalStringError = checkOptionalStrings(event);
   if (optionalStringError) return { ok: false, reason: optionalStringError, eventId };
   if (event.schema_version !== undefined && event.schema_version !== null && event.schema_version !== TRACKMCP_SCHEMA_VERSION && event.schema_version !== TRACKMCP_LEGACY_SCHEMA_VERSION) {
