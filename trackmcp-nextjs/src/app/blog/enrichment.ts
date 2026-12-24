@@ -3,6 +3,7 @@ import type { Block } from "./posts";
 import { nextBatchEnrichment } from "./next-batch-enrichment";
 import { wave2Enrichment } from "./wave2-enrichment";
 import { analyticsBatchEnrichment } from "./analytics-batch-enrichment";
+import { editorial2026Enrichment } from "./editorial-2026-12-enrichment";
 
 /* Per-post editorial extras: cover art, a key-takeaways summary, and inline
    inserts (figures / callouts) spliced into the body at the given index. This
@@ -27,6 +28,7 @@ export const enrichment: Record<string, Enrichment> = {
   ...nextBatchEnrichment,
   ...wave2Enrichment,
   ...analyticsBatchEnrichment,
+  ...editorial2026Enrichment,
   "mcp-server-conformance-testing-ci": {
     art: "protocol",
     takeaways: [
