@@ -1,7 +1,9 @@
 # Founder OS 100-customer pilot runbook
 
 Status: review-ready runbook. This document does not execute a deployment,
-publish a package, or run SQL.
+publish a package, or run SQL. Current published train: `@trackmcp/sdk@0.1.25`,
+`@trackmcp/cli@0.1.13`, and `trackmcp==0.1.16`; section 9 records the earlier
+publication and is left as it happened.
 
 The pilot is approved only when every required gate has an evidence link,
 timestamp, release SHA, operator, and redacted test workspace identifier. A

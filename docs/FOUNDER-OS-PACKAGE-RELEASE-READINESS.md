@@ -29,7 +29,7 @@ attestation successfully.
 | Package | Published version | Registry/provenance evidence |
 | --- | --- | --- |
 | `@trackmcp/sdk` | `0.1.25` | npm HTTP 200; SHA-512 integrity `sha512-uU6C/2FdElACU805Kn4sC780Ap4ZXkJZhwEuag/R16yxvFEQCwYZc3Mw8GHSPSt6igPRcZ3wkmmubEMUPs0Btw==`; [tarball](https://registry.npmjs.org/@trackmcp/sdk/-/sdk-0.1.25.tgz); npm provenance predicate available |
-| `trackmcp` | `0.1.15` | PyPI HTTP 200; wheel SHA-256 `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07`; sdist SHA-256 `ce4f645b7cc414b9087cf12f11581b14e502e1ff6df4274fe01907e9907ce4d0` |
+| `trackmcp` | `0.1.16` | PyPI HTTP 200; wheel SHA-256 `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07`; sdist SHA-256 `ce4f645b7cc414b9087cf12f11581b14e502e1ff6df4274fe01907e9907ce4d0` |
 | `@trackmcp/cli` | `0.1.13` | npm HTTP 200; SHA-512 integrity `sha512-O1GJrapjo6w33+KtJsSN4r3hD3F8FVUN3fZAj3Nm5JGab3klCqRQNnszbF97f9E5aYTRe5xbFLFDk7nBk1MAWA==`; published by workflow `40962471850` with provenance |
 
 The workflow's package-release audit scanned the built npm and Python
