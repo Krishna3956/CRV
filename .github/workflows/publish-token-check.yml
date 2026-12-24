@@ -47,7 +47,8 @@ jobs:
           STATUS=$?
           set -e
           echo "$OUT" | tail -6
-          { echo "### PyPI upload response"; echo '```'; echo "$OUT" | tail -12; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          CLEAN=$(echo "$OUT" | tr -d '\r' | grep -v '━' | grep -v '^\s*$' | tail -8)
+          { echo "### PyPI upload response (exit $STATUS)"; echo '```'; echo "$CLEAN"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if echo "$OUT" | grep -qi "already exists"; then
             echo "PyPI token result: alive, because the registry rejected a duplicate only after authenticating."
           elif [ "$STATUS" -eq 0 ]; then
