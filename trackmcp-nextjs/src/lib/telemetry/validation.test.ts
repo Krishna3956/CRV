@@ -220,3 +220,13 @@ test("accepts bounded explicit task states and rejects unknown states", () => {
   assert.equal(invalid.ok, false);
   if (!invalid.ok) assert.equal(invalid.reason, "task_status is unsupported");
 });
+
+test("a payload missing several required fields reports all of them in one result", () => {
+  const result = normalizeTrackMCPEvent({ event_type: "tool_call", protocol_version: "2026-07-28", transport: "streamable_http", mcp_method: "tools/call" });
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.deepEqual(result.missingFields, ["event_id", "service", "environment", "started_at"]);
+  assert.equal(result.errors?.length, 4);
+  assert.match(result.reason, /event_id/);
+  assert.match(result.reason, /started_at/);
+});
