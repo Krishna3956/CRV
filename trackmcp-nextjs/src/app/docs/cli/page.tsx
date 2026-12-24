@@ -19,8 +19,8 @@ export default function CliDocsPage() {
 
     <DocSection title="Install and run">
       <Para>
-        The bounded proxy is available in the published <Inline>@trackmcp/cli@0.1.14</Inline>{" "}
-        package. Keep the workspace key in the environment; the CLI never accepts API
+        The bounded proxy is available in the published <Inline>@trackmcp/cli</Inline>{" "}
+        package (version 0.1.14). Keep the workspace key in the environment; the CLI never accepts API
         keys as command-line arguments.
       </Para>
       <Code>{`export TRACKMCP_KEY=tmcp_...
