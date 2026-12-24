@@ -1339,6 +1339,7 @@ export function DashboardApp({
   onCreateWorkspace,
   onSelectWorkspace,
   onSignOut,
+  dataLoading = false,
 }: {
   displayName: string;
   workspace: Workspace | null;
@@ -1362,6 +1363,7 @@ export function DashboardApp({
   onCreateWorkspace: () => void;
   onSelectWorkspace: (workspaceId: string) => void;
   onSignOut: () => void;
+  dataLoading?: boolean;
 }) {
   const [internalView, setInternalView] = useState<View>(
     initialView === "traces" ? "evidence" : "overview",
@@ -1826,16 +1828,20 @@ export function DashboardApp({
               onBack={closeTrace}
             />
           ) : !displayedAnalytics ? (
-            <LiveDataState
-              message={
-                error
-                  ? "Live data could not be loaded"
-                  : "No live data available for this period."
-              }
-              onRetry={refreshAll}
-              permission={/authoriz|permission/i.test(error)}
-              onUseExample={() => setDataMode("example")}
-            />
+            dataLoading && !error ? (
+              <DataLoadingState view={view} />
+            ) : (
+              <LiveDataState
+                message={
+                  error
+                    ? "Live data could not be loaded"
+                    : "No live data available for this period."
+                }
+                onRetry={refreshAll}
+                permission={/authoriz|permission/i.test(error)}
+                onUseExample={() => setDataMode("example")}
+              />
+            )
           ) : (
             <ViewContent
               view={view}
@@ -2438,6 +2444,26 @@ function ServerConnectionState({
   );
 }
 
+function DataLoadingState({ view }: { view: View }) {
+  return (
+    <section
+      className="grid min-h-[420px] place-items-center rounded-2xl border border-line bg-white p-8 text-center shadow-[0_24px_60px_-44px_rgba(22,163,74,0.14)]"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="max-w-lg">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand-soft text-brand-strong">
+          <Loader2 size={22} className="animate-spin" aria-hidden="true" />
+        </span>
+        <h2 className="mt-4 text-xl font-semibold text-ink">Loading {viewLabels[view]}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Fetching your live workspace data. This usually takes a few seconds.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function LiveDataState({
   message,
   onRetry,
@@ -2463,7 +2489,7 @@ function LiveDataState({
         <p className="mt-2 text-sm leading-relaxed text-muted">
           {description || (permission
             ? "Request access or return to your workspace. No other data source was substituted."
-            : "My data could not be shown for this request. Try again or narrow the selected period.")}
+            : "Your data could not be shown for this request. Try again or narrow the selected period.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <button
@@ -5988,10 +6014,15 @@ function SetupView({
                 onClick={() => onGenerateKey(scopeNewKey ? { serviceScope: boundedService, environmentScope: boundedEnvironment } : undefined)}
                 disabled={readOnly || working}
                 id="setup-primary-action"
-              className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-strong px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_-14px_rgba(22,163,74,0.28)] hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className={
+                "mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand " +
+                (activeKeys.length
+                  ? "border border-line-strong bg-white text-body hover:bg-paper"
+                  : "bg-brand-strong text-white shadow-[0_10px_24px_-14px_rgba(22,163,74,0.28)] hover:bg-brand-strong")
+              }
               >
                 <KeyRound size={15} />
-                {working ? "Creating…" : "Create connection key"}
+                {working ? "Creating…" : activeKeys.length ? "Create another key" : "Create connection key"}
               </button>
             </>
           )}
