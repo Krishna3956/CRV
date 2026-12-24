@@ -113,7 +113,7 @@ app = with_trackmcp(
           result.
         </Para>
         <Para>
-          When <Inline>npx</Inline> asks to download the CLI, confirm the prompt or use
+          When <Inline>npx</Inline> asks to download the CLI, confirm the prompt or use{" "}
           <Inline>npx --yes @trackmcp/cli init</Inline> in automation. After the browser
           approval, restart the server and make one real tool call; a successful key
           exchange alone does not create dashboard telemetry.

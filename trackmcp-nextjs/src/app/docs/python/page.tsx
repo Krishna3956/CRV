@@ -68,9 +68,9 @@ app = with_trackmcp(
         <Para>
           This is server-side instrumentation. It observes supported MCP requests
           reaching the wrapped server; it does not inspect a host application&apos;s private
-          model turns or instrument Python MCP client transports. Set
+          model turns or instrument Python MCP client transports. Set{" "}
           <Inline>transport</Inline> when your application knows it
-          (<Inline>stdio</Inline>, <Inline>streamable_http</Inline>,
+          (<Inline>stdio</Inline>, <Inline>streamable_http</Inline>,{" "}
           <Inline>sse</Inline>, or <Inline>custom</Inline>). When omitted, transport is
           recorded as unknown instead of guessed.
         </Para>
@@ -129,7 +129,7 @@ app = with_trackmcp(
           Redaction runs locally before anything is sent. The default{" "}
           <Inline>redacted</Inline> mode recursively removes common sensitive keys,
           scrubs binary/base64 resources, and bounds depth, breadth, strings, and bytes.
-          Use <Inline>metadata</Inline> when arguments and results must not be captured;
+          Use <Inline>metadata</Inline> when arguments and results must not be captured;{" "}
           <Inline>full</Inline> is opt-in but remains bounded.
         </Para>
         <Code>{`redact=["args.email", "args.api_key", "result.raw_response"]
@@ -201,7 +201,7 @@ app.trackmcp.record_transport_failure("transport_error")`}</Code>
 
       <DocSection id="account-identity" title="Optional account identity">
         <Para>
-          If your application has already verified a tenant or account claim, pass
+          If your application has already verified a tenant or account claim, pass{" "}
           <Inline>account_id_resolver</Inline>. TrackMCP hashes the bounded result locally
           before storage and labels failures as unresolved; it never parses bearer tokens or
           infers identity from MCP client metadata.
@@ -250,7 +250,7 @@ correlation_resolver=lambda context: anonymized_job_handle(context),
           Intent is explicit bounded context, never an inference. A safe context value
           is labeled <Inline>context_parameter</Inline>; an <Inline>intent_fallback</Inline>
           callback for schema-blind clients is labeled <Inline>fallback</Inline>.
-          Applications may submit externally supplied context with
+          Applications may submit externally supplied context with{" "}
           <Inline>intent_source=&quot;external_callback&quot;</Inline>. Missing or unsafe values
           are labeled <Inline>missing</Inline>. The Python middleware does not rewrite
           tool schemas and leaves handler arguments unchanged.
