@@ -28,9 +28,9 @@ const FAQS = [
     q: "Why should I submit my MCP tool?",
     a: "TrackMCP is an MCP server directory. Submitting gives your server a public page with repository details and documentation pulled from your README.",
   },
-  { q: "How long does approval take?", a: "Submissions are reviewed before they are listed. Timing can vary with the submission and review queue." },
+  { q: "Is my tool reviewed before it is listed?", a: "No. It appears in the directory as soon as you submit it. We look at new listings afterwards and take down anything that does not belong." },
   { q: "Is there a cost to submit?", a: "No, submitting your tool is completely free." },
-  { q: "What if my tool is rejected?", a: "A submission that is not accepted is not listed. If you think that was a mistake, email support@trackmcp.com and we will look at it." },
+  { q: "What if my tool is taken down?", a: "A listing we take down is no longer public. If you think that was a mistake, email support@trackmcp.com and we will look at it." },
   { q: "Can I edit after submitting?", a: "Not in the form yet. Email support@trackmcp.com with the correction and we will update the listing." },
   { q: "What makes a good MCP tool?", a: "A well-documented GitHub repo with clear setup, examples, and an active maintenance history." },
 ];
@@ -127,6 +127,7 @@ export function SubmitClient() {
         how_did_you_hear_about_trackmcp: selfReportedSource,
         source: "Submit page",
       });
+      setListingUrl(typeof data.listing_url === "string" ? data.listing_url : "");
       setStatus("done");
     } catch {
       trackMarketingEvent("submission_failed", {
@@ -146,8 +147,13 @@ export function SubmitClient() {
         </span>
         <h2 className="mt-5 text-[24px] font-medium text-ink">Thank you!</h2>
         <p className="mt-2 text-[15px] leading-relaxed text-muted">
-          Your tool has been submitted and is in review. It appears in the directory once it is approved.
+          Your tool is in the directory now. We look at new listings afterwards and take down anything that does not belong.
         </p>
+        {listingUrl && (
+          <a href={listingUrl} className="mt-4 inline-flex items-center justify-center rounded-lg border border-line px-5 py-2.5 text-[14px] font-medium text-ink transition-colors hover:bg-mist">
+            View your listing
+          </a>
+        )}
         <Link
           href="/repository"
           className="mt-6 inline-flex items-center justify-center rounded-lg bg-ink px-5 py-2.5 text-[14px] font-medium text-white transition-colors hover:bg-black"
@@ -313,7 +319,7 @@ export function SubmitClient() {
 
               <div className="flex items-center justify-center gap-2 text-[12px] text-muted">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-                Secure submission · reviewed before it goes live
+                Secure submission · in the directory as soon as you submit
               </div>
             </form>
           </div>
