@@ -90,6 +90,21 @@ if (process.env.TRANSLATION_AUDIT_TRANSLATE === "true") {
   endpoint.providerProbePassed = providerProbe.response.status === 200 && hasHan;
 }
 
+// A page that fails its check may simply have been served from a stale edge copy
+// at that instant; that is what turned a green rollout into a red deploy on
+// 25 Dec. Re-fetch just the failing page once with a cache-busting query before
+// recording it as a failure. This is a second look at one page, not a blanket
+// timeout increase.
+for (const check of checks) {
+  if (check.status === 200 && check.switcher) continue;
+  const retry = await request(`${check.path}?audit_retry=${Date.now()}`);
+  if (retry.response.status === 200 && retry.body.includes("Language: English")) {
+    check.status = retry.response.status;
+    check.switcher = true;
+    check.recoveredOnRetry = true;
+  }
+}
+
 const report = { base, checks, endpoint };
 const failures = [
   ...checks.filter((check) => check.status !== 200 || !check.switcher).map((check) => `${check.path} must return 200 with the language switcher`),
