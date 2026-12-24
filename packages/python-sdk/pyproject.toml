@@ -7,6 +7,7 @@ name = "trackmcp"
 version = "0.1.15"
 description = "Observability SDK for MCP servers"
 requires-python = ">=3.9"
+dependencies = ["mcp>=1.0,<2"]
 readme = "README.md"
 license = "MIT"
 keywords = ["mcp", "model-context-protocol", "observability", "analytics"]
