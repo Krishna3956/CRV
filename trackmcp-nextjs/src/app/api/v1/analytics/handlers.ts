@@ -406,7 +406,11 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     attempts: job.attempt_count,
   })));
 
-  const events = ((data || []) as unknown as EventRow[]).filter((event) => event.observation_source === "server");
+  // Events posted through the documented ingest contract may omit
+  // observation_source (the versioned schema requires it, the legacy one does
+  // not). Those rows are still server activity, so an unspecified source counts
+  // as server-observed; only an explicit "client" row is excluded here.
+  const events = ((data || []) as unknown as EventRow[]).filter((event) => event.observation_source !== "client");
   const catalogNotificationInputs: CatalogNotificationInput[] = events.flatMap((event) => {
     const catalogKind = event.mcp_method === "notifications/tools/list_changed"
       ? "tools"
