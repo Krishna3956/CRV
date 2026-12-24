@@ -4,7 +4,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { PageFrame } from "@/components/PageFrame";
 import { BrowseClient } from "@/components/repository/BrowseClient";
-import { getTopTools, getToolCount } from "@/lib/repository/queries";
+import { BROWSE_INITIAL_SIZE, getTopTools, getToolCount } from "@/lib/repository/queries";
 
 export const metadata: Metadata = pageMeta({
   title: "MCP Server Directory and Repository | TrackMCP",
@@ -23,7 +23,7 @@ export default async function RepositoryPage({
   searchParams: Promise<{ q?: string | string[] }>;
 }) {
   const [tools, count, trendingTools] = await Promise.all([
-    getTopTools(300),
+    getTopTools(BROWSE_INITIAL_SIZE),
     getToolCount(),
     getTopTools(5),
   ]);
@@ -37,6 +37,9 @@ export default async function RepositoryPage({
           <BrowseClient
             initialTools={tools}
             totalCount={count}
+            // Where the server's popularity snapshot stopped, so "Reveal more"
+            // continues the catalog instead of repeating it.
+            initialNextOffset={BROWSE_INITIAL_SIZE}
             initialQuery={initialQuery}
             trendingToolIds={trendingTools.map((tool) => tool.id)}
             // Category totals are loaded lazily after the user chooses a

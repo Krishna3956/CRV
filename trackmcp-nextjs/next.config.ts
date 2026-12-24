@@ -64,11 +64,14 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // This header also applies to the 404 for a slug that does not exist
+        // yet, so it has to stay short: a six-hour cache header on "not found"
+        // is how a brand new listing stayed dead downstream of a single miss.
         source: "/tool/:path*",
         headers: [
           {
             key: "Cache-Control",
-            value: "public, s-maxage=21600, stale-while-revalidate=86400",
+            value: "public, s-maxage=300, stale-while-revalidate=60",
           },
         ],
       },

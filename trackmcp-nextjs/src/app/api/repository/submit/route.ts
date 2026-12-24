@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { syncBrevoRepositorySubmission } from "@/lib/brevo";
 import { getSupabaseAdmin } from "@/lib/repository/supabase";
 import { formatMcpName, toolSlug } from "@/lib/repository/types";
@@ -78,7 +78,8 @@ export async function POST(req: Request) {
     );
   }
   const repoData = await ghRes.json();
-  const trackmcpUrl = `${SITE_URL}/tool/${encodeURIComponent(toolSlug(url, repoData.name))}`;
+  const canonicalSlug = toolSlug(url, repoData.name);
+  const trackmcpUrl = `${SITE_URL}/tool/${encodeURIComponent(canonicalSlug)}`;
   const submittedAt = new Date().toISOString();
   const attribution = normalizeSubmissionAttribution(submissionAttribution as Record<string, unknown> | null, submittedAt, requestedSubmissionEventId);
 
@@ -121,6 +122,13 @@ export async function POST(req: Request) {
     });
   }
 
+  // The submitter opens this page the moment they are told it is live. Render
+  // it now and drop any cached miss for the path, instead of letting them find
+  // out what the directory thought of the slug a moment earlier.
+  revalidatePath(`/tool/${encodeURIComponent(canonicalSlug)}`, "page");
+  // Next 16 requires a cache-life profile; zero expires the tagged entries now,
+  // so the new row is in the directory and its counts on the next request.
+  revalidateTag("repository-tools", { expire: 0 });
   revalidatePath("/new", "page");
   revalidatePath("/repository", "page");
   // Keep the machine-readable directory index in sync with accepted

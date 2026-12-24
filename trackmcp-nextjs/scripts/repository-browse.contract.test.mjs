@@ -8,6 +8,11 @@ const browse = await readFile(new URL("src/components/repository/BrowseClient.ts
 const queries = await readFile(new URL("src/lib/repository/queries.ts", root), "utf8");
 const config = await readFile(new URL("next.config.ts", root), "utf8");
 const repositoryPage = await readFile(new URL("src/app/repository/page.tsx", root), "utf8");
+const toolPage = await readFile(new URL("src/app/tool/[name]/page.tsx", root), "utf8");
+const categoryPage = await readFile(new URL("src/app/category/[slug]/page.tsx", root), "utf8");
+const actions = await readFile(new URL("src/lib/repository/actions.ts", root), "utf8");
+const submitRoute = await readFile(new URL("src/app/api/repository/submit/route.ts", root), "utf8");
+const newPage = await readFile(new URL("src/app/new/page.tsx", root), "utf8");
 
 test("repository navigation exposes Browse all instead of navigating on the parent click", () => {
   assert.match(nav, /label: "Browse all", href: "\/repository"/);
@@ -90,4 +95,55 @@ test("a stalled search call has a deadline, one retry and a visible error state"
 test("a backend search error throws instead of being painted as no matches", () => {
   assert.doesNotMatch(queries, /error\) return \{ items: \[\], total: 0 \};/);
   assert.match(queries, /throw new Error\("repository search failed"\)/);
+});
+
+test("browsing with no search reaches the whole catalog, not just the shipped snapshot", () => {
+  // The unfiltered directory stopped at the 300 rows the page shipped for
+  // first paint, so 300 of the catalog was all anyone could browse to.
+  assert.match(actions, /export async function browseToolsAction\(offset = 0, limit = 60\)/);
+  assert.match(queries, /export async function getBrowseToolsPage\(offset = 0, limit = 60\): Promise<BrowsePage>/);
+  assert.match(queries, /nextOffset: offset \+ rows\.length/);
+  assert.match(browse, /const BROWSE_PAGE_SIZE = 60/);
+  assert.match(browse, /browseToolsAction\(browseNextOffset, BROWSE_PAGE_SIZE\)/);
+  assert.match(browse, /const browseMore = !q && category === "all" && !browseExhausted/);
+  assert.match(browse, /initialNextOffset\?: number/);
+  assert.match(repositoryPage, /initialNextOffset=\{BROWSE_INITIAL_SIZE\}/);
+  assert.match(repositoryPage, /getTopTools\(BROWSE_INITIAL_SIZE\)/);
+});
+
+test("one catalog total is quoted everywhere", () => {
+  // Rows, distinct /tool/<slug> pages and the length of a 300-row page were all
+  // being printed as "the number of tools". They now all read one summary.
+  assert.match(queries, /export async function getCatalogSummary\(\): Promise<CatalogSummary \| null>/);
+  assert.match(queries, /\["repository-catalog-summary"\]/);
+  assert.match(queries, /return \{ total: seen\.size, counts \}/);
+  assert.match(queries, /export async function getToolCount\(\): Promise<number> \{\n  const summary = await getCachedCatalogSummary\(\);/);
+  assert.match(queries, /export async function getCategoryCounts\(\): Promise<Record<string, number>> \{\n  const summary = await getCachedCatalogSummary\(\);/);
+  assert.match(queries, /export async function getToolCountStrict\(\): Promise<number \| null> \{\n  const summary = await getCachedCatalogSummary\(\);/);
+  // A category page quotes the category total, never the page length.
+  assert.match(categoryPage, /const total = counts\[category\] \?\? tools\.length/);
+  assert.doesNotMatch(categoryPage, /subtitle=\{\`\$\{tools\.length\.toLocaleString\(\)\} MCP servers/);
+});
+
+test("a tool page is never cached as missing, and a backend error is not a 404", () => {
+  // A cached miss lived for six hours per App Runner instance, so one visitor
+  // got 404 while the next got the page. A Supabase error was swallowed into
+  // the same null, which painted a real tool as not found.
+  assert.match(queries, /const TOOL_MISS = "repository tool not found"/);
+  assert.match(queries, /if \(isToolMiss\(error\)\) return null;/);
+  assert.match(queries, /throw new Error\("repository tool lookup failed"\)/);
+  assert.match(queries, /const repoName = githubPath \? githubPath\.repo : decoded;/);
+  assert.match(toolPage, /export const revalidate = 300;/);
+  assert.doesNotMatch(toolPage, /export const revalidate = 21600;/);
+  assert.match(config, /value: "public, s-maxage=300, stale-while-revalidate=60"/);
+  assert.match(submitRoute, /revalidatePath\(`\/tool\/\$\{encodeURIComponent\(canonicalSlug\)\}`, "page"\)/);
+  assert.match(submitRoute, /revalidateTag\("repository-tools", \{ expire: 0 \}\)/);
+});
+
+test("What's New is not answered from a cache a submitter has to wait out", () => {
+  // A static page on a 60s revalidate is also kept in the browser's router
+  // cache for five minutes, so a new listing took minutes to appear unless the
+  // page was reloaded by hand.
+  assert.match(newPage, /export const dynamic = "force-dynamic";/);
+  assert.doesNotMatch(newPage, /export const revalidate = 60;/);
 });

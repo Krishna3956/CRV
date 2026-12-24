@@ -13,10 +13,13 @@ export const metadata: Metadata = pageMeta({
   path: "/new",
 });
 
-// Keep the listing fresh without querying Supabase on every visit. Successful
-// submissions also invalidate this page explicitly in the submit route, so a
-// newly submitted tool appears on the next visit without waiting 60 seconds.
-export const revalidate = 60;
+// What's New is the page a submitter checks the moment they are told their
+// listing is live, so it must not be answered from a cache. It used to be a
+// static page on a 60s revalidate, and Next also keeps a static page in the
+// browser's router cache for five minutes: that is the "wait five minutes or
+// pull the page down" behaviour. A dynamic page is refetched on every
+// navigation (staleTimes.dynamic is 0) and costs one 60-row query.
+export const dynamic = "force-dynamic";
 
 export default async function NewPage() {
   const tools = await getNewestTools(60);
