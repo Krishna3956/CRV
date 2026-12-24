@@ -514,10 +514,15 @@ const getCachedReadme = unstable_cache(
   const headers: HeadersInit = { Accept: "application/vnd.github.v3.raw" };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `token ${process.env.GITHUB_TOKEN}`;
   try {
+    // The README is decoration. A handful of listings returned 502/503 while
+    // the rest of the directory answered from cache, because this fetch could
+    // hang until the proxy gave up. Give it a deadline and render without it.
     const res = await fetch(`https://api.github.com/repos/${repoPath}/readme`, {
       headers,
       next: { revalidate: 21600 },
-    });
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => null);
+    if (!res) return "";
     if (!res.ok) return "";
     if (!res.body) return (await res.text()).slice(0, MAX_README_CHARS);
 
