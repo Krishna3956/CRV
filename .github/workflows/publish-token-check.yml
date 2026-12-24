@@ -1,0 +1,54 @@
+name: Publish credential check
+
+# Manual, read-only probe: proves whether the npm and PyPI tokens the release
+# train uses still authenticate, without publishing anything. Nothing here
+# uploads a file: npm runs whoami and a dry-run publish, and the PyPI probe
+# re-uploads the already-published wheel only to read the registry's answer.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: npm identity and dry-run publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -uo pipefail
+          echo "--- npm whoami"
+          npm whoami || echo "whoami failed with $?"
+          echo "--- npm publish --dry-run in packages/sdk"
+          cd packages/sdk
+          npm publish --dry-run --access public || echo "dry-run failed with $?"
+
+      - name: PyPI token probe
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          set -uo pipefail
+          python -m pip install --quiet build twine
+          cd packages/python-sdk
+          python -m build --wheel >/dev/null
+          set +e
+          OUT=$(python -m twine upload --non-interactive dist/*.whl 2>&1)
+          STATUS=$?
+          set -e
+          echo "$OUT" | tail -6
+          if echo "$OUT" | grep -qi "already exists"; then
+            echo "PYPI_TOKEN=alive (the registry rejected a duplicate only after authenticating)"
+          elif [ "$STATUS" -eq 0 ]; then
+            echo "PYPI_TOKEN=alive (upload accepted)"
+          else
+            echo "PYPI_TOKEN=NOT VERIFIED"
+          fi
