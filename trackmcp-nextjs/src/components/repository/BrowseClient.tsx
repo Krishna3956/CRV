@@ -384,7 +384,14 @@ export function BrowseClient({
         <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
             <p className="text-[18px] font-semibold text-ink">
-              {activeFilters ? `${formatCount(availableLabel)} matching` : "MCP servers and tools"}
+              {activeFilters
+                // While a category's tools are still loading the count is 0,
+                // so the page used to say "0 matching" above a full list of
+                // results. Say what is actually happening instead.
+                ? loadingCat && !q
+                  ? "Loading matches…"
+                  : `${formatCount(availableLabel)} matching`
+                : "MCP servers and tools"}
             </p>
             {serverSearchActive && search.loading && (
               <span className="text-[12.5px] text-muted">Searching…</span>
