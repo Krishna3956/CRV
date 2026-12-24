@@ -42,10 +42,10 @@ const jsonLd = {
         },
         {
           "@type": "Question",
-          name: "How long does approval take?",
+          name: "Is my tool reviewed before it is listed?",
           acceptedAnswer: {
             "@type": "Answer",
-          text: "Submissions are reviewed before they are listed; timing can vary with the submission and review queue.",
+            text: "No. It appears in the directory as soon as you submit it. We look at new listings afterwards and take down anything that does not belong.",
           },
         },
       ],

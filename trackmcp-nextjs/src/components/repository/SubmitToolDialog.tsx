@@ -94,9 +94,9 @@ export function SubmitToolDialog() {
               <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-brand-soft text-brand-strong">
                 <Check size={22} />
               </span>
-              <h2 className="mt-4 text-[20px] font-medium text-ink">Submitted for review</h2>
+              <h2 className="mt-4 text-[20px] font-medium text-ink">Submitted</h2>
               <p className="mx-auto mt-2 max-w-[34ch] text-[14.5px] leading-relaxed text-muted">
-                Thanks for adding to the directory. We&apos;ll review it and publish it shortly.
+                Thanks for adding to the directory. It is live now.
               </p>
               <button
                 type="button"

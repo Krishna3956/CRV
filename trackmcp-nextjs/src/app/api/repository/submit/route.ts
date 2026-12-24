@@ -106,7 +106,30 @@ export async function POST(req: Request) {
   if (error) {
     console.error("MCP submission insert returned an error", { url, ...error });
     if (error.code === "23505") {
-      return NextResponse.json({ error: "This tool has already been submitted." }, { status: 409 });
+      // A duplicate is not a dead end: tell the submitter what state the
+      // existing listing is in and, when it is live, where to find it.
+      const { data: existing } = await supabase
+        .from("mcp_tools")
+        .select("status")
+        .eq("github_url", url)
+        .maybeSingle();
+      const status = typeof existing?.status === "string" ? existing.status : "";
+      // Pending and approved rows are both public, so both point at the page.
+      if (status === "approved" || status === "pending") {
+        return NextResponse.json(
+          {
+            error: "This tool is already in the directory.",
+            listing_url: trackmcpUrl,
+          },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json(
+        {
+          error: "This tool was submitted before and is not listed right now. Email support@trackmcp.com if you think that is a mistake.",
+        },
+        { status: 409 },
+      );
     }
     return NextResponse.json({ error: "Could not save the submission." }, { status: 500 });
   }
@@ -135,5 +158,5 @@ export async function POST(req: Request) {
   // submissions instead of waiting for its hourly ISR window to expire.
   revalidatePath("/tool-sitemap.xml");
   revalidatePath("/tool-sitemap/[shard]", "page");
-  return NextResponse.json({ ok: true, repo_name: repoData.name, stars: repoData.stargazers_count, submission_event_id: attribution.submission_event_id, submitted_at: submittedAt });
+  return NextResponse.json({ ok: true, repo_name: repoData.name, stars: repoData.stargazers_count, listing_url: trackmcpUrl, submission_event_id: attribution.submission_event_id, submitted_at: submittedAt });
 }
