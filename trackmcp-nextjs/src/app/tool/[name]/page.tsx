@@ -180,6 +180,8 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={`https://github.com/${owner}.png?size=80`}
+                      loading="lazy"
+                      decoding="async"
                       alt={owner}
                       width={40}
                       height={40}
