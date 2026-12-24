@@ -1,6 +1,6 @@
 {
   "name": "@trackmcp/sdk",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "Observability SDK for MCP servers",
   "keywords": [
     "mcp",
@@ -54,7 +54,7 @@
     "node": ">=18"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.0"
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/sdk": {
@@ -67,7 +67,7 @@
     "fast-uri": "3.1.9"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "@types/node": "^22.20.1",
     "typescript": "^5.0.0",
     "zod": "^4.6.7"
