@@ -1360,7 +1360,7 @@ export function DashboardApp({
   onRevokeKey: (id: string) => void;
   onRotateKey: (id: string) => void;
   onDismissKey: () => void;
-  onRefresh: (days?: string) => Promise<{ total_events: number | null } | void>;
+  onRefresh: (days?: string) => Promise<{ total_events: number | null; services?: string[] } | void>;
   onCreateWorkspace: () => void;
   onSelectWorkspace: (workspaceId: string) => void;
   onSignOut: () => void;
@@ -1390,18 +1390,24 @@ export function DashboardApp({
   const [actionQueueError, setActionQueueError] = useState("");
   const [actionQueueMutation, setActionQueueMutation] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [activityCheck, setActivityCheck] = useState<{ status: "idle" | "checking" | "found" | "none" | "error"; count: number | null; at: string | null; message?: string }>({ status: "idle", count: null, at: null });
-  const runActivityCheck = async () => {
+  const [activityCheck, setActivityCheck] = useState<{ status: "idle" | "checking" | "found" | "none" | "error"; count: number | null; at: string | null; message?: string; server?: string | null }>({ status: "idle", count: null, at: null, server: null });
+  const runActivityCheck = async (server?: string) => {
     if (activityCheck.status === "checking") return;
-    setActivityCheck({ status: "checking", count: null, at: null });
+    setActivityCheck({ status: "checking", count: null, at: null, server: server ?? null });
     const at = new Date().toLocaleTimeString();
     try {
       const result = await onRefresh(range);
+      const services = result && Array.isArray(result.services) ? result.services : [];
+      if (server) {
+        const seen = services.some((name) => name.trim().toLowerCase() === server.trim().toLowerCase());
+        setActivityCheck({ status: seen ? "found" : "none", count: null, at, server });
+        return;
+      }
       const count = result && typeof result.total_events === "number" ? result.total_events : null;
       if (count === null) setActivityCheck({ status: "error", count: null, at, message: "The check finished without a count. Try again." });
       else setActivityCheck({ status: count > 0 ? "found" : "none", count, at });
     } catch (reason) {
-      setActivityCheck({ status: "error", count: null, at, message: reason instanceof Error ? reason.message : "Could not check for server activity." });
+      setActivityCheck({ status: "error", count: null, at, server: server ?? null, message: reason instanceof Error ? reason.message : "Could not check for server activity." });
     }
   };
   const view = controlledView ?? internalView;
@@ -1429,6 +1435,17 @@ export function DashboardApp({
       : alertScopeLoaded
         ? alertLoadState
         : "loading";
+  // A key scoped to a server that has never reported is its own first-event
+  // state: the workspace can hold plenty of events from other servers while a
+  // newly added one still needs the guided check.
+  const pendingServer = (() => {
+    if (isExample || dataMode !== "my" || !workspace || !analytics) return null;
+    const observed = new Set((analytics.services || []).map((name) => name.trim().toLowerCase()));
+    const scoped = keys
+      .filter((key) => !key.revoked_at && typeof key.service_scope === "string" && key.service_scope.trim())
+      .map((key) => key.service_scope!.trim());
+    return scoped.find((name) => !observed.has(name.toLowerCase())) || null;
+  })();
   const zeroEventState = Boolean(
     workspace &&
     hasActiveKey &&
@@ -1844,7 +1861,16 @@ export function DashboardApp({
               />
             )
           ) : (
-            <ViewContent
+            <>
+              {pendingServer && (
+                <PendingServerPanel
+                  server={pendingServer}
+                  checking={activityCheck.status === "checking" && activityCheck.server === pendingServer}
+                  result={activityCheck.server === pendingServer ? activityCheck : null}
+                  onCheck={(name) => void runActivityCheck(name)}
+                />
+              )}
+              <ViewContent
               view={view}
               analytics={displayedAnalytics}
               toolQuality={displayedQuality}
@@ -1888,7 +1914,8 @@ export function DashboardApp({
               onRefresh={refreshAll}
               pageControls={pageControls}
               hasMyData={Boolean(analytics && analytics.total_events > 0)}
-            />
+              />
+            </>
           )}
         </main>
       </div>
@@ -2442,6 +2469,52 @@ function ServerConnectionState({
         </div>
       </section>
     </div>
+  );
+}
+
+function PendingServerPanel({
+  server,
+  checking,
+  result,
+  onCheck,
+}: {
+  server: string;
+  checking: boolean;
+  result: { status: "idle" | "checking" | "found" | "none" | "error"; count: number | null; at: string | null; message?: string; server?: string | null } | null;
+  onCheck: (server: string) => void;
+}) {
+  const status = result?.status ?? "idle";
+  const at = result?.at ?? "";
+  const outcome =
+    status === "found"
+      ? `Checked at ${at}: events from ${server} are arriving.`
+      : status === "none"
+        ? `Checked at ${at}: no events from ${server} in the selected range. The key is valid, so the server is either not running the SDK or cannot reach the ingest URL.`
+        : status === "error"
+          ? `The check failed at ${at}: ${result?.message || "unknown error"}.`
+          : "";
+  return (
+    <section className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-5" role="status">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-amber-800">Waiting for a first event</p>
+      <h2 className="mt-2 text-lg font-semibold text-ink">No events yet from {server}</h2>
+      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
+        A connection key is scoped to this server, but nothing has reached TrackMCP from it yet. Put
+        {" "}<code className="rounded bg-white px-1 py-0.5 font-mono text-[11px] text-ink">TRACKMCP_KEY</code>{" "}
+        in that server, make one real tool call, then check again. Activity from your other servers is shown below as usual.
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => onCheck(server)}
+          disabled={checking}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          {checking ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
+          {checking ? "Checking…" : "Check for server activity"}
+        </button>
+        {outcome && <p className={"text-xs leading-relaxed " + (status === "error" ? "text-red-700" : "text-amber-900")} role={status === "error" ? "alert" : "status"}>{outcome}</p>}
+      </div>
+    </section>
   );
 }
 
