@@ -411,7 +411,10 @@ export function BrowseClient({
                 // results. Say what is actually happening instead.
                 ? loadingCat && !q
                   ? "Loading matches…"
-                  : `${formatCount(availableLabel)} matching`
+                  // A category loads at most 500 rows, so "500 matching" was the
+                  // cap dressed up as a total. Say "500+" until the catalog says
+                  // otherwise.
+                  : `${category !== "all" && !q && categoryCounts[category] === undefined && availableLabel >= 500 && !categoryExhausted ? `${formatCount(500)}+` : formatCount(availableLabel)} matching`
                 : "MCP servers and tools"}
             </p>
             {serverSearchActive && search.loading && (
