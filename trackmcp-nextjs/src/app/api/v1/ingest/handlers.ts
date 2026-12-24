@@ -9,8 +9,15 @@ import { persistTrackMCPFacts } from "../../../../lib/telemetry/fact-writer.ts";
 import { evaluateTrackMCPActionQueue, persistTrackMCPActionQueue } from "../../../../lib/telemetry/action-queue.ts";
 import { enqueueTrackMCPRefreshJobs, refreshBatchFingerprint } from "../../../../lib/telemetry/refresh-enqueue.ts";
 
-function responseBody(error?: string, rejected = 0) {
-  return { accepted: 0, ignored_duplicates: 0, rejected, ...(error ? { error } : {}) };
+function responseBody(error?: string, rejected = 0, extra: { errors?: string[]; missing_fields?: string[] } = {}) {
+  return {
+    accepted: 0,
+    ignored_duplicates: 0,
+    rejected,
+    ...(error ? { error } : {}),
+    ...(extra.errors && extra.errors.length > 1 ? { errors: extra.errors } : {}),
+    ...(extra.missing_fields && extra.missing_fields.length ? { missing_fields: extra.missing_fields } : {}),
+  };
 }
 
 function uuidOrNull(value: string | null | undefined): string | null {
@@ -47,8 +54,8 @@ async function ensureServerRegistryRows(supabase: NonNullable<ReturnType<typeof 
   if (error) console.error("TrackMCP server registry upsert failed", { code: error.code, message: error.message });
 }
 
-function invalidBatchResponse(reason: string, rejected: number, status = 400) {
-  return NextResponse.json(responseBody(reason, rejected), { status });
+function invalidBatchResponse(reason: string, rejected: number, status = 400, extra: { errors?: string[]; missing_fields?: string[] } = {}) {
+  return NextResponse.json(responseBody(reason, rejected, extra), { status });
 }
 
 export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupabaseAdmin, options: { refreshJobsEnabled?: boolean } = {}) {
@@ -85,7 +92,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
   const normalized: CanonicalTrackMCPEvent[] = [];
   for (const rawEvent of rawEvents) {
     const result = normalizeTrackMCPEvent(rawEvent);
-    if (!result.ok) return invalidBatchResponse(result.reason, 1);
+    if (!result.ok) return invalidBatchResponse(result.reason, 1, 400, { errors: result.errors, missing_fields: result.missingFields });
     normalized.push(result.event);
   }
 
