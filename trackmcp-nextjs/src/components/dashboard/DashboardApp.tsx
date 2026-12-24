@@ -3280,7 +3280,7 @@ function Overview({
                   </p>
                   <p className="mt-1 text-[11px] text-muted">
                     {workflow.client_name} · {plural(workflow.calls, "call", "calls")} ·{" "}
-                    {correlationLabel(workflow.correlation_quality)}
+                    <span title="TrackMCP could not link these calls into one session. Compare the events in the Evidence view to follow the work.">{correlationLabel(workflow.correlation_quality)}</span>
                   </p>
                 </div>
                 <button
@@ -3854,7 +3854,7 @@ function JourneysView({
                   </p>
                   <p className="mt-1 text-[11px] text-muted">
                     {workflow.client_name} · {plural(workflow.calls, "call", "calls")} ·{" "}
-                    {correlationLabel(workflow.correlation_quality)}
+                    <span title="TrackMCP could not link these calls into one session. Compare the events in the Evidence view to follow the work.">{correlationLabel(workflow.correlation_quality)}</span>
                   </p>
                 </div>
                 <button
@@ -5184,7 +5184,7 @@ function EvidenceView({
                   <td className="py-4 text-muted">{workflow.client_name}</td>
                   <td className="py-4 text-muted">{fmt(workflow.calls)}</td>
                   <td className="py-4 text-muted">
-                    {correlationLabel(workflow.correlation_quality)}
+                    <span title="TrackMCP could not link these calls into one session. Compare the events in the Evidence view to follow the work.">{correlationLabel(workflow.correlation_quality)}</span>
                   </td>
                   <td className="py-4">
                     <button
@@ -6645,7 +6645,7 @@ function correlationLabel(
   if (value === "external") return "Linked by server";
   if (value === "issued") return "Linked by TrackMCP";
   if (value === "mixed") return "Mixed evidence";
-  return "Limited link";
+  return "No session link";
 }
 function insufficientReason(reason: ToolQualityInsufficientReason) {
   const labels: Record<ToolQualityInsufficientReason, string> = {
