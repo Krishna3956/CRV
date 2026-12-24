@@ -79,6 +79,21 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Same reason as /docs: these marketing and content pages are
+        // prerendered, so Next marks them cacheable at the edge for a year.
+        // /blog and /pricing were still serving a year-long TTL after the docs
+        // fix, which is how a release can sit invisible on the live site.
+        // Authenticated surfaces are deliberately absent from this list: they
+        // are dynamic and already send their own private caching headers.
+        source: "/(blog|pricing|features|about|contact|security|support|terms|privacy|demo|top-mcp|mcp-servers|mcp-observability|mcp-server-analytics|mcp-tool-analytics|free-mcp-servers|track-mcp|submit-mcp)(/.*)?",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+          },
+        ],
+      },
+      {
         // This header also applies to the 404 for a slug that does not exist
         // yet, so it has to stay short: a six-hour cache header on "not found"
         // is how a brand new listing stayed dead downstream of a single miss.
