@@ -252,8 +252,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
   // A slow sign-in or workspace load must not look like a hang: surface the
   // error state with an in-place retry instead of asking for a refresh.
   useEffect(() => {
-    if (!loading) { setSlowLoad(false); return; }
-    const timer = window.setTimeout(() => setSlowLoad(true), 8_000);
+    const timer = window.setTimeout(() => setSlowLoad(loading), loading ? 8_000 : 0);
     return () => window.clearTimeout(timer);
   }, [loading]);
 
