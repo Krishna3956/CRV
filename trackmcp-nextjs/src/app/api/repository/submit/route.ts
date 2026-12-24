@@ -106,6 +106,31 @@ export async function POST(req: Request) {
   if (error) {
     console.error("MCP submission insert returned an error", { url, ...error });
     if (error.code === "23505") {
+      // A duplicate is not a dead end: tell the submitter what state the
+      // existing listing is in and, when it is live, where to find it.
+      const { data: existing } = await supabase
+        .from("mcp_tools")
+        .select("status")
+        .eq("github_url", url)
+        .maybeSingle();
+      const status = typeof existing?.status === "string" ? existing.status : "";
+      if (status === "approved") {
+        return NextResponse.json(
+          {
+            error: "This tool is already in the directory.",
+            listing_url: trackmcpUrl,
+          },
+          { status: 409 },
+        );
+      }
+      if (status === "pending") {
+        return NextResponse.json(
+          {
+            error: "This tool is already in review. It appears in the directory once it is approved.",
+          },
+          { status: 409 },
+        );
+      }
       return NextResponse.json({ error: "This tool has already been submitted." }, { status: 409 });
     }
     return NextResponse.json({ error: "Could not save the submission." }, { status: 500 });
