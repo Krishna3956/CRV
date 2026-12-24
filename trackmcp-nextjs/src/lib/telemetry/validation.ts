@@ -284,9 +284,10 @@ export function normalizeTrackMCPEvent(value: unknown): EventValidationResult {
     requiredErrors.push("event_id must be a non-empty valid identifier");
     missingFields.push("event_id");
   }
-  if (typeof event.event_type !== "string" || !EVENT_TYPES.includes(event.event_type as TrackMCPEventType)) {
+  const rawEventType = (event as Record<string, unknown>).event_type;
+  if (typeof rawEventType !== "string" || !EVENT_TYPES.includes(rawEventType as TrackMCPEventType)) {
     requiredErrors.push("event_type is not supported");
-    if (event.event_type === undefined || event.event_type === null || event.event_type === "") missingFields.push("event_type");
+    if (rawEventType === undefined || rawEventType === null || rawEventType === "") missingFields.push("event_type");
   }
   for (const field of ["service", "environment"] as const) {
     if (!isString(event[field])) {
