@@ -1441,8 +1441,13 @@ export function DashboardApp({
   const pendingServer = (() => {
     if (isExample || dataMode !== "my" || !workspace || !analytics) return null;
     const observed = new Set((analytics.services || []).map((name) => name.trim().toLowerCase()));
+    // A key that has already been used has reported, whatever service label
+    // its events carried. The SDK's `service` option is free text and does not
+    // have to match the name typed when the key was created, so keying this
+    // panel on the scope name alone told people their setup had failed while
+    // their events were already counted in the aggregates above.
     const scoped = keys
-      .filter((key) => !key.revoked_at && typeof key.service_scope === "string" && key.service_scope.trim())
+      .filter((key) => !key.revoked_at && !key.last_used_at && typeof key.service_scope === "string" && key.service_scope.trim())
       .map((key) => key.service_scope!.trim());
     return scoped.find((name) => !observed.has(name.toLowerCase())) || null;
   })();

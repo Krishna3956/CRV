@@ -64,6 +64,21 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Docs pages are prerendered, so Next marks them cacheable at the edge
+        // for a year (s-maxage=31536000). A release then left the published
+        // Python page serving the previous SDK import until someone purged it,
+        // and a plain fetch from another POP kept returning the old HTML even
+        // after a deploy. Keep the edge copy short so a release is visible on
+        // its own, without anyone remembering to purge.
+        source: "/docs/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+          },
+        ],
+      },
+      {
         // This header also applies to the 404 for a slug that does not exist
         // yet, so it has to stay short: a six-hour cache header on "not found"
         // is how a brand new listing stayed dead downstream of a single miss.
