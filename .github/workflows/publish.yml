@@ -135,6 +135,9 @@ jobs:
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           for attempt in $(seq 1 12); do
             if METADATA=$(npm view "@trackmcp/sdk@${PACKAGE_VERSION}" --json 2>/dev/null); then
+              # npm 11 returns a JSON array for an exact version spec (npm 10
+              # returned a single object), so normalise before reading fields.
+              METADATA=$(printf '%s' "$METADATA" | jq -c 'if type == "array" then (.[-1] // {}) else . end')
               VERSION=$(printf '%s' "$METADATA" | jq -r '.version // ""')
               INTEGRITY=$(printf '%s' "$METADATA" | jq -r '.dist.integrity // ""')
               TARBALL=$(printf '%s' "$METADATA" | jq -r '.dist.tarball // ""')
