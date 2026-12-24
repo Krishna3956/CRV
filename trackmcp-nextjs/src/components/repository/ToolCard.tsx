@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Star, GitBranch, ArrowUpRight, TrendingUp } from "lucide-react";
 import { ownerFromUrl, toolSlug } from "@/lib/repository/types";
+import { formatCount } from "../../lib/format/number";
 
 /* A single MCP tool card in the directory grid, styled to the TrackMCP system.
    Owner avatar comes from github.com/{owner}.png (no API call, no rate limit).
@@ -64,7 +65,7 @@ export function ToolCard({
       <div className="mt-4 flex items-center gap-4 text-[12.5px]">
         <span className="inline-flex items-center gap-1.5 text-body">
           <Star size={13} className="fill-amber-400 text-amber-400" />
-          <span className="font-medium">{stars.toLocaleString()}</span>
+          <span className="font-medium">{formatCount(stars)}</span>
         </span>
         {language && (
           <span className="inline-flex items-center gap-1.5 text-muted">
