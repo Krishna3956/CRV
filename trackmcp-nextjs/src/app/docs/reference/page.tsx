@@ -196,7 +196,7 @@ export default function ReferenceDocsPage() {
           completions, or private reasoning.
         </Para>
         <Para>
-          TypeScript issued mode is compatibility-limited to compatible object-shaped
+          TypeScript issued mode is compatibility-limited to compatible object-shaped{" "}
           <Inline>tools/list</Inline> schemas: the optional namespaced field is stripped before the
           customer handler and only echoed values receive issued provenance. Unsupported schemas
           and clients that ignore the field remain missing. Python exposes the same option names
@@ -208,9 +208,9 @@ export default function ReferenceDocsPage() {
       <DocSection title="Node client adapter boundary">
         <Para>
           <Inline>@trackmcp/sdk/client-adapter</Inline> is a separate Node-only entry
-          point pinned to <Inline>@modelcontextprotocol/sdk 1.32.2</Inline>. It wraps
-          <Inline>StdioClientTransport</Inline> or
-          <Inline>StreamableHTTPClientTransport</Inline> before
+          point pinned to <Inline>@modelcontextprotocol/sdk 1.32.2</Inline>. It wraps{" "}
+          <Inline>StdioClientTransport</Inline> or{" "}
+          <Inline>StreamableHTTPClientTransport</Inline> before{" "}
           <Inline>Client.connect(transport)</Inline>. Browser and Edge runtimes,
           frontend bundles, SSE, custom transports, Python clients, and universal
           desktop-client support are outside this release.
@@ -237,7 +237,7 @@ export default function ReferenceDocsPage() {
           Intent is never inferred. A compatible TypeScript tools list may advertise an
           optional <Inline>context</Inline> argument describing the user&apos;s underlying
           goal; TrackMCP removes that known field before the customer handler runs.
-          Context is labeled <Inline>context_parameter</Inline>. An
+          Context is labeled <Inline>context_parameter</Inline>. An{" "}
           <Inline>intentFallback</Inline> callback is called only when safe context is
           absent and its value is labeled <Inline>fallback</Inline>. External systems
           may submit bounded text with <Inline>intent_source: &quot;external_callback&quot;</Inline>.
@@ -247,7 +247,7 @@ export default function ReferenceDocsPage() {
           Use <Inline>trackmcp_report_missing</Inline> for an explicit missing tool or
           capability report. Context and capability values inherit the SDK string and
           privacy limits; credentials, URLs, emails, and oversized values are omitted.
-          Python keeps handler arguments unchanged and exposes the same event fields and
+          Python keeps handler arguments unchanged and exposes the same event fields and{" "}
           <Inline>report_missing</Inline> method, but does not rewrite tool schemas.
         </Para>
       </DocSection>
@@ -256,7 +256,7 @@ export default function ReferenceDocsPage() {
         <Para>
           Python reads <Inline>TRACKMCP_KEY</Inline> automatically when an API key is
           not passed. TypeScript requires <Inline>apiKey</Inline> in the options. For
-          a compatible deployment, pass the ingest URL explicitly as <Inline>endpoint</Inline>;
+          a compatible deployment, pass the ingest URL explicitly as <Inline>endpoint</Inline>;{" "}
           <Inline>TRACKMCP_ENDPOINT</Inline> is not read automatically.
         </Para>
       </DocSection>
