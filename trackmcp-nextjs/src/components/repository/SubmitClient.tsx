@@ -42,6 +42,7 @@ export function SubmitClient() {
   const [email, setEmail] = useState("");
   const [selfReportedSource, setSelfReportedSource] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [listingUrl, setListingUrl] = useState("");
   const [message, setMessage] = useState("");
   const formStarted = useRef(false);
   const formSessionId = useRef<string | null>(null);
@@ -70,6 +71,7 @@ export function SubmitClient() {
     markFormStarted();
     setStatus("loading");
     setMessage("");
+    setListingUrl("");
     const submissionEventId = crypto.randomUUID();
     trackMarketingEvent("submission_attempted", {
       form_session_id: getFormSessionId(),
@@ -102,6 +104,7 @@ export function SubmitClient() {
         });
         setStatus("error");
         setMessage(data.error || "Failed to submit tool.");
+        setListingUrl(typeof data.listing_url === "string" ? data.listing_url : "");
         return;
       }
       trackMarketingEvent("submission_completed", {
@@ -281,7 +284,16 @@ export function SubmitClient() {
                 </div>
               )}
 
-              {status === "error" && <p className="text-[13px] text-amber-600">{message}</p>}
+              {status === "error" && (
+                <div className="text-[13px] text-amber-600">
+                  <p>{message}</p>
+                  {listingUrl && (
+                    <a href={listingUrl} className="mt-1 inline-block font-medium text-brand-strong hover:underline">
+                      Open the existing listing
+                    </a>
+                  )}
+                </div>
+              )}
 
               <button
                 type="submit"
