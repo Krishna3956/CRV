@@ -56,7 +56,7 @@ OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/json
           <li>Create or select a workspace connection key in Dashboard → Setup.</li>
           <li>Configure the endpoint and bearer header in the exporter or collector.</li>
           <li>Emit one test span with a stable MCP operation and start time.</li>
-          <li>Return to Setup and choose Check for data, then inspect Evidence.</li>
+          <li>Return to Setup and choose Refresh setup check, then inspect Evidence.</li>
         </ol>
         <Para>If the span is structurally valid but outside the MCP mapping, the response explains that it was not accepted as a supported semantic event. This is expected and safer than silently inflating dashboard counts.</Para>
       </DocSection>
