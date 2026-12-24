@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import hashlib
 import inspect
 import json
@@ -401,6 +402,23 @@ class TrackMCP:
             self._timer = threading.Timer(options.flush_interval_ms / 1000, self._scheduled_flush)
             self._timer.daemon = True
             self._timer.start()
+            # A short-lived script (a CLI run, a smoke test, a server that exits
+            # after one call) can finish inside the flush interval, and the
+            # daemon timer never gets to run. Flush what is queued when the
+            # interpreter exits so the last events are not silently lost.
+            try:
+                atexit.register(self._flush_on_exit)
+            except Exception:
+                pass
+
+    def _flush_on_exit(self) -> None:
+        try:
+            with self._lock:
+                if not self._events:
+                    return
+            self.flush()
+        except Exception:
+            pass
 
     def capture(self, event: Dict[str, Any], correlation_handle: Optional[str] = None, correlation_source: Optional[TrackMCPCorrelationHandleSource] = None) -> None:
         if self.options.disabled or random.random() > max(0, min(1, self.options.sample_rate)):
@@ -725,6 +743,14 @@ class TrackMCP:
         prepared = dict(event)
         prepared["observation_source"] = "server"
         prepared["session_id_source"] = prepared.get("session_id_source") or ("external" if prepared.get("session_id") else "missing")
+        for field in _OPTIONAL_STRING_EVENT_FIELDS:
+            value = prepared.get(field)
+            if value is not None and not (isinstance(value, str) and value):
+                prepared.pop(field, None)
+        if not prepared.get("session_id") and prepared.get("session_id_source") == "external":
+            prepared["session_id_source"] = "missing"
+        if not prepared.get("request_id"):
+            prepared["request_id"] = _generated_request_id(prepared.get("session_id"))
         if not _safe_correlation_handle(prepared.get("correlation_handle")) or prepared.get("correlation_handle_source") not in ("external", "issued"):
             prepared.pop("correlation_handle", None)
             prepared["correlation_handle_source"] = "missing"
@@ -975,6 +1001,32 @@ def _safe_correlation_handle(value: Any) -> bool:
 def _safe_account_id(value: Any) -> bool:
     import re
     return isinstance(value, str) and re.match(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$", value.strip()) is not None and not re.search(r"(?:bearer(?:\s|[_:-])|eyJ[A-Za-z0-9_-]+\.|@|https?://|://|^sk[-_]|^tmcp_)", value, re.IGNORECASE)
+
+
+# Optional string fields the ingest API rejects when they carry an empty
+# string. A missing key is fine; "" is not. The middleware reads several of
+# these straight off the protocol context, so an absent value arrived as ""
+# and the whole batch was refused with "request_id must be a non-empty
+# string". Normalise here, once, for every capture path.
+_OPTIONAL_STRING_EVENT_FIELDS = (
+    "schema_version", "server_id", "deployment_id", "server_version", "sdk_version",
+    "protocol_version", "mcp_method", "request_id", "session_id", "task_id",
+    "workflow_id", "client_name", "client_version", "tool_name", "tool_description",
+    "tool_description_hash", "error_class", "schema_hash", "correlation_handle",
+    "context", "missing_capability", "interaction_id", "interaction_link_source",
+    "retry_of_event_id", "request_state_hash",
+)
+
+
+def _generated_request_id(session_id: Optional[str]) -> str:
+    """A bounded, unique stand-in when the protocol carried no request id.
+
+    Session and protocol events have no natural request id. Leaving the field
+    empty rejects the whole batch at the ingest API, so give each such event
+    its own stable id instead.
+    """
+    prefix = session_id if isinstance(session_id, str) and session_id else "session"
+    return f"{prefix}-{uuid.uuid4().hex[:12]}"
 
 
 def _safe_intent_text(value: Any, max_length: int) -> bool:
