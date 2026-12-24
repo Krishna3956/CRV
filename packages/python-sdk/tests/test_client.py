@@ -865,3 +865,56 @@ class TrackMCPSeamTest(TestCase):
 
         self.assertIsNone(_attach_trackmcp_seam(Server(), client))
         client._timer.cancel()
+
+
+class TrackMCPDeliveryVisibilityTest(TestCase):
+    """A rejected batch must be visible, not silently requeued forever."""
+
+    def _client(self, endpoint):
+        return TrackMCP(TrackMCPOptions(api_key="tmcp_test", disabled=False, flush_interval_ms=60000, endpoint=endpoint))
+
+    def _serve(self, status):
+        received = []
+
+        class Rejecting(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers["content-length"])
+                received.append(json.loads(self.rfile.read(length)))
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(b'{"error":"Invalid or revoked API key."}')
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Rejecting)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}/api/v1/ingest", received
+
+    def test_rejected_batch_is_recorded_and_requeued(self):
+        endpoint, received = self._serve(401)
+        client = self._client(endpoint)
+        client.capture({"event_type": "protocol", "mcp_method": "tools/call", "started_at": "2026-12-24T19:00:00Z", "payload": {}})
+        self.assertEqual(client.get_diagnostics()["queued_events"], 1)
+        client.flush()
+        diagnostics = client.get_diagnostics()
+        self.assertEqual(len(received), 1)
+        self.assertEqual(diagnostics["queued_events"], 1)
+        delivery = diagnostics["last_delivery"]
+        self.assertEqual(delivery["delivered"], 0)
+        self.assertIn("401", delivery["error"])
+        self.assertEqual(delivery["requeued"], 1)
+        client._timer.cancel()
+
+    def test_accepted_batch_clears_the_queue_and_records_success(self):
+        endpoint, received = self._serve(200)
+        client = self._client(endpoint)
+        client.capture({"event_type": "protocol", "mcp_method": "tools/call", "started_at": "2026-12-24T19:00:00Z", "payload": {}})
+        client.flush()
+        diagnostics = client.get_diagnostics()
+        self.assertEqual(len(received), 1)
+        self.assertEqual(diagnostics["queued_events"], 0)
+        self.assertEqual(diagnostics["last_delivery"]["delivered"], 1)
+        self.assertIsNone(diagnostics["last_delivery"]["error"])
+        client._timer.cancel()
