@@ -199,7 +199,7 @@ test("live-data failures offer a safe illustrative fallback", () => {
   const liveDataSource = source.slice(start, end);
   assert.match(liveDataSource, /onUseExample/);
   assert.match(liveDataSource, /See Example data/);
-  assert.match(liveDataSource, /My data could not be shown for this request/);
+  assert.match(liveDataSource, /Your data could not be shown for this request/);
 });
 
 test("quality no-data states preserve source context and next-step meaning", () => {

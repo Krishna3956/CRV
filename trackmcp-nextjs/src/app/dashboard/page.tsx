@@ -41,6 +41,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
   const [loadPhase, setLoadPhase] = useState<"auth" | "workspace">("auth");
   const [retryToken, setRetryToken] = useState(0);
   const [slowLoad, setSlowLoad] = useState(false);
+  const [dataPending, setDataPending] = useState(false);
   const autoProvisionAttempted = useRef(false);
 
   const loadAccount = useCallback(async (workspaceId?: string): Promise<Account> => {
@@ -56,22 +57,27 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
     return body;
   }, []);
   const loadAnalytics = useCallback(async (days = "30", workspaceId?: string) => {
-    trackActivationEvent("first_event_check_started", { data_mode: "my" });
-    const custom = days.match(/^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
-    const rangeQuery = custom ? `from=${custom[1]}&to=${custom[2]}` : `days=${encodeURIComponent(days)}`;
-    const scope = workspaceId ? `&workspace_id=${encodeURIComponent(workspaceId)}` : "";
-    const response = await fetch(`/api/v1/analytics?${rangeQuery}${scope}`, { cache: "no-store" });
-    const body = await response.json();
-    if (!response.ok) {
-      trackActivationEvent("first_event_check_result", {
-        result: response.status === 401 || response.status === 403 ? "unauthorized" : "retryable_error",
-      });
-      throw new Error(body.error || "Could not load analytics.");
+    setDataPending(true);
+    try {
+      trackActivationEvent("first_event_check_started", { data_mode: "my" });
+      const custom = days.match(/^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
+      const rangeQuery = custom ? `from=${custom[1]}&to=${custom[2]}` : `days=${encodeURIComponent(days)}`;
+      const scope = workspaceId ? `&workspace_id=${encodeURIComponent(workspaceId)}` : "";
+      const response = await fetch(`/api/v1/analytics?${rangeQuery}${scope}`, { cache: "no-store" });
+      const body = await response.json();
+      if (!response.ok) {
+        trackActivationEvent("first_event_check_result", {
+          result: response.status === 401 || response.status === 403 ? "unauthorized" : "retryable_error",
+        });
+        throw new Error(body.error || "Could not load analytics.");
+      }
+      setAnalytics(body);
+      trackActivationEvent("first_event_check_result", { result: body.total_events > 0 ? "event_found" : "no_event" });
+      if (body.total_events > 0) trackActivationEvent("first_telemetry_seen", { event_count: body.total_events });
+      return body as Analytics;
+    } finally {
+      setDataPending(false);
     }
-    setAnalytics(body);
-    trackActivationEvent("first_event_check_result", { result: body.total_events > 0 ? "event_found" : "no_event" });
-    if (body.total_events > 0) trackActivationEvent("first_telemetry_seen", { event_count: body.total_events });
-    return body as Analytics;
   }, []);
   const loadToolQuality = useCallback(async (days = "30", workspaceId?: string) => {
     const custom = days.match(/^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
@@ -343,7 +349,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
  );
  if (!email) return <main className="mx-auto min-h-screen max-w-xl px-6 py-24"><p className="text-xs font-semibold uppercase tracking-wide text-brand">TrackMCP dashboard</p><h1 className="mt-3 text-4xl font-medium tracking-tight text-ink">Open your TrackMCP dashboard.</h1><p className="mt-4 text-muted">Sign in if you already have an account, or create one to connect a server and see how your MCP is being used.</p>{error && <p role="alert" className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900">{error}</p>}<div className="mt-7 flex flex-wrap gap-3"><Link href="/signin" className="inline-flex cursor-pointer rounded-lg bg-ink px-5 py-3 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">Sign in to continue</Link><Link href="/signup" className="inline-flex cursor-pointer rounded-lg border border-line-strong bg-white px-5 py-3 text-sm font-medium text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">Create an account</Link>{error && <button type="button" onClick={() => window.location.reload()} className="inline-flex cursor-pointer rounded-lg border border-line-strong bg-white px-5 py-3 text-sm font-medium text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">Refresh</button>}</div></main>;
   const selectWorkspace = async (workspaceId: string) => { if (!workspaceId || workspaceId === selectedWorkspaceId) return; setWorking(true); setError(""); setSelectedWorkspaceId(workspaceId); window.localStorage.setItem("trackmcp.selected_workspace_id", workspaceId); try { const account = await loadAccount(workspaceId); await Promise.all([loadAnalytics("30", account.workspace?.id || workspaceId), loadToolQuality("30", account.workspace?.id || workspaceId)]); } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not switch workspaces."); } finally { setWorking(false); } };
-  return <DashboardApp displayName={displayName || email} workspace={workspace} workspaces={workspaces} keys={keys} analytics={analytics} toolQuality={toolQuality} newKey={newKey} working={working} error={error} initialView={initialView} onGenerateKey={generateKey} onRevokeKey={revokeKey} onRotateKey={rotateKey} onDismissKey={() => setNewKey("")} onSelectWorkspace={selectWorkspace} onRefresh={async (days) => {
+  return <DashboardApp displayName={displayName || email} workspace={workspace} workspaces={workspaces} keys={keys} analytics={analytics} toolQuality={toolQuality} newKey={newKey} working={working} error={error} dataLoading={dataPending} initialView={initialView} onGenerateKey={generateKey} onRevokeKey={revokeKey} onRotateKey={rotateKey} onDismissKey={() => setNewKey("")} onSelectWorkspace={selectWorkspace} onRefresh={async (days) => {
     if (LOCAL_DASHBOARD_BYPASS) return;
     try {
       const [fresh] = await Promise.all([loadAnalytics(days, selectedWorkspaceId || undefined), loadToolQuality(days, selectedWorkspaceId || undefined)]);

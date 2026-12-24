@@ -127,7 +127,7 @@ export default function SupportPage() {
                 <ol className="mt-5 grid gap-3 text-[14px] leading-[1.6] text-body sm:grid-cols-2">
                   <li><strong className="font-medium text-ink">1.</strong> Confirm `TRACKMCP_KEY` is available to the process that starts the server.</li>
                   <li><strong className="font-medium text-ink">2.</strong> Make one real tool call; a successful call alone does not prove telemetry was accepted.</li>
-                  <li><strong className="font-medium text-ink">3.</strong> Check the documented ingest endpoint and use “Check for data” once.</li>
+                  <li><strong className="font-medium text-ink">3.</strong> Check the documented ingest endpoint and use “Check for server activity” once.</li>
                   <li><strong className="font-medium text-ink">4.</strong> Contact support with safe diagnostics—never with the key or raw payload.</li>
                 </ol>
               </Reveal>
