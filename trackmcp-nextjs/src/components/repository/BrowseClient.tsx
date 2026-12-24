@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Package, ChevronDown, ArrowRight } from "lucide-react";
 import type { McpTool } from "@/lib/repository/types";
 import { normalizeCategory } from "@/lib/repository/types";
-import { searchToolsAction, toolsByCategoryAction } from "@/lib/repository/actions";
+import { browseToolsAction, searchToolsAction, toolsByCategoryAction } from "@/lib/repository/actions";
 import type { ToolSearchResult } from "@/lib/repository/queries";
 import { SearchBar } from "./SearchBar";
 import { FilterBar } from "./FilterBar";
@@ -21,6 +21,10 @@ import { EarlyAccessButton } from "@/components/EarlyAccessButton";
 
 // One page of catalog-wide search results at a time.
 const SEARCH_PAGE_SIZE = 24;
+
+// One page of the unfiltered catalog at a time. Browsing with no search and no
+// category used to be limited to the popularity snapshot the page shipped with.
+const BROWSE_PAGE_SIZE = 60;
 
 // A search request gets a deadline and a single retry. Nothing used to bound
 // the server action, so a stalled Supabase query left the loading skeleton up
@@ -71,12 +75,15 @@ export function BrowseClient({
   initialTools,
   totalCount,
   initialQuery = "",
+  initialNextOffset = 0,
   trendingToolIds,
   categoryCounts = {},
 }: {
   initialTools: McpTool[];
   totalCount: number;
   initialQuery?: string;
+  /** Catalog rows already shipped in `initialTools`, where browse paging resumes. */
+  initialNextOffset?: number;
   trendingToolIds?: string[];
   categoryCounts?: Record<string, number>;
 }) {
@@ -95,6 +102,10 @@ export function BrowseClient({
     failed: false,
   });
   const [loadingCat, setLoadingCat] = useState(false);
+  const [browseNextOffset, setBrowseNextOffset] = useState(initialNextOffset);
+  const [browseExhausted, setBrowseExhausted] = useState(false);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseFailed, setBrowseFailed] = useState(false);
   const [categoryLoadedCount, setCategoryLoadedCount] = useState(0);
   const [categoryExhausted, setCategoryExhausted] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -204,9 +215,11 @@ export function BrowseClient({
 
   const displayed = q ? matches : matches.slice(0, visible);
   const categoryTotal = category === "all" ? 0 : categoryCounts[category] ?? categoryLoadedCount;
+  const browseMore = !q && category === "all" && !browseExhausted;
   const hasMore = q
     ? serverSearchActive && !search.exhausted && search.items.length < search.total
     : visible < matches.length ||
+      browseMore ||
       (category !== "all" && !categoryExhausted && categoryLoadedCount < categoryTotal + (categoryCounts[category] === undefined ? 1 : 0));
   const activeFilters = (category !== "all" ? 1 : 0) + (q ? 1 : 0);
   const availableLabel = q
@@ -259,6 +272,28 @@ export function BrowseClient({
       } catch {
         setSearch((current) => ({ ...current, loading: false, exhausted: true, failed: true }));
       }
+      return;
+    }
+    // No search, no category: continue the catalog from where the server's
+    // snapshot stopped instead of revealing more of the same 300 rows.
+    if (category === "all" && !q) {
+      if (browseLoading || browseExhausted) return;
+      setBrowseLoading(true);
+      try {
+        const page = await browseToolsAction(browseNextOffset, BROWSE_PAGE_SIZE);
+        setBrowseNextOffset(page.nextOffset);
+        setBrowseExhausted(page.exhausted);
+        setBrowseFailed(false);
+        setTools((prev) => {
+          const ids = new Set(prev.map((x) => x.id));
+          return [...prev, ...page.items.filter((x) => !ids.has(x.id))];
+        });
+      } catch {
+        setBrowseFailed(true);
+      } finally {
+        setBrowseLoading(false);
+      }
+      setVisible((current) => current + 12);
       return;
     }
     const categoryTotalKnown = categoryCounts[category] !== undefined;
@@ -417,6 +452,12 @@ export function BrowseClient({
               ))}
             </div>
 
+            {browseFailed && (
+              <p className="mt-6 text-center text-[13px] text-muted">
+                Could not load more of the directory just now. Try again.
+              </p>
+            )}
+
             {hasMore && (
               <div className="mt-8 flex justify-center">
                 <button
@@ -424,7 +465,7 @@ export function BrowseClient({
                   onClick={() => void revealMore()}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-white px-6 py-3 text-[14px] font-medium text-ink shadow-sm transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
-                  Reveal more
+                  {browseLoading ? "Loading…" : "Reveal more"}
                   <ChevronDown size={16} className="text-faint" />
                 </button>
               </div>
