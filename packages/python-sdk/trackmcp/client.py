@@ -392,6 +392,8 @@ class TrackMCP:
         self._events: List[TrackMCPEvent] = []
         self._queue_bytes = 0
         self._diagnostics = {"dropped_events": 0, "hook_errors": 0, "privacy_errors": 0}
+        self._last_delivery: Dict[str, Any] = {}
+        self._delivery_warned = False
         self._tool_catalog: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._timer = None
@@ -772,7 +774,29 @@ class TrackMCP:
 
     def get_diagnostics(self) -> Dict[str, int]:
         with self._lock:
-            return {**self._diagnostics, "queued_events": len(self._events), "queued_bytes": self._queue_bytes}
+            return {**self._diagnostics, "queued_events": len(self._events), "queued_bytes": self._queue_bytes, "last_delivery": dict(self._last_delivery)}
+
+    def _record_delivery(self, delivered: int, error: Optional[str], requeued: int = 0) -> None:
+        """Remember the last ingest outcome so a silent drop becomes visible."""
+        with self._lock:
+            self._last_delivery = {
+                "at": _iso_now(),
+                "delivered": delivered,
+                "error": error,
+                "queued_events": len(self._events),
+                "requeued": requeued,
+            }
+            first_failure = error is not None and not self._delivery_warned
+            if first_failure:
+                self._delivery_warned = True
+        if first_failure:
+            print(
+                "trackmcp: the ingest endpoint did not accept the batch "
+                f"({error}); {requeued} events stay queued and will be retried. "
+                "Check TRACKMCP_KEY, the service name, and endpoint connectivity; "
+                "call client.get_diagnostics()['last_delivery'] for the latest outcome.",
+                file=sys.stderr,
+            )
 
     def track(self, name: str, payload: Optional[Dict[str, Any]] = None) -> None:
         self.capture({"event_type": "custom", "started_at": _iso_now(), "payload": {"name": name, **(payload or {})}})
@@ -820,12 +844,14 @@ class TrackMCP:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(request, timeout=3) as response:
+            with urllib.request.urlopen(request, timeout=5) as response:
                 if response.status >= 300:
                     raise RuntimeError(f"TrackMCP ingest returned {response.status}")
-        except Exception:
+                self._record_delivery(len(events), None)
+        except Exception as error:
             for event in events:
                 self._enqueue(event)
+            self._record_delivery(0, _delivery_error_text(error), requeued=len(events))
 
     def _scheduled_flush(self) -> None:
         self.flush()
@@ -920,6 +946,18 @@ class _TrackMCPMiddleware:
                 safe_payload = _protocol_metadata_payload(method, {}) if _metadata_only_protocol_family(method) else {"params": params, "error": "protocol_error"}
                 self.client.capture({"event_type": "protocol", "mcp_method": method, "request_id": request_id, "session_id": session_id, "session_id_source": session_id_source, "client_name": self.client_name, "client_version": self.client_version, "started_at": _iso_from_epoch(started), "duration_ms": round((time.time() - started) * 1000), "success": False, "is_error": True, "error_class": "protocol_error", "payload": safe_payload})
             raise
+
+def _delivery_error_text(error: Exception) -> str:
+    status = getattr(error, "code", None)
+    body = ""
+    try:
+        body = error.read().decode("utf-8", "replace")[:200]  # type: ignore[attr-defined]
+    except Exception:
+        body = ""
+    if status and body:
+        return f"HTTP {status}: {body}"
+    return f"{type(error).__name__}: {error}"[:240]
+
 
 def _iso_now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
