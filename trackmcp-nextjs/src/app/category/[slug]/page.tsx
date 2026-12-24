@@ -4,7 +4,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { PageFrame } from "@/components/PageFrame";
 import { RepoListing } from "@/components/repository/RepoListing";
-import { getToolsByCategory } from "@/lib/repository/queries";
+import { getCategoryCounts, getToolsByCategory } from "@/lib/repository/queries";
 import { categoryFromSlug } from "@/lib/repository/types";
 import { breadcrumbJsonLd, pageMeta, serializeJsonLd } from "@/lib/seo";
 
@@ -37,7 +37,15 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
   const category = categoryFromSlug(slug);
   if (!category) notFound();
 
-  const tools = await getToolsByCategory(category, 300);
+  const [tools, counts] = await Promise.all([getToolsByCategory(category, 300), getCategoryCounts()]);
+  // The category's own total, not the length of this page: a 300-row page used
+  // to introduce itself as "300 MCP servers", which disagreed with both the
+  // category tiles and the sitemap.
+  const total = counts[category] ?? tools.length;
+  const subtitle =
+    total > tools.length
+      ? `Showing the top ${tools.length.toLocaleString()} of ${total.toLocaleString()} MCP servers and tools in ${category}, ranked by GitHub stars.`
+      : `${total.toLocaleString()} MCP servers and tools in ${category}, ranked by GitHub stars.`;
   const breadcrumbSchema = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "MCP Categories", path: "/categories" },
@@ -52,7 +60,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
           <RepoListing
             eyebrow="MCP Repository · Categories"
             title={category}
-            subtitle={`${tools.length.toLocaleString()} MCP servers and tools in ${category}, ranked by GitHub stars.`}
+            subtitle={subtitle}
             tools={tools}
           />
         </PageFrame>

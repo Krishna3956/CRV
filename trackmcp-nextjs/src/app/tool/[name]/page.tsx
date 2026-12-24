@@ -13,7 +13,11 @@ import { extractHeadings, shouldShowToc, generateTocSchema } from "@/lib/reposit
 import { TableOfContents } from "@/components/repository/TableOfContents";
 import { metaDescription, pageMeta, serializeJsonLd } from "@/lib/seo";
 
-export const revalidate = 21600;
+// A tool page is generated on first request and then kept for five minutes. It
+// used to be six hours, which is how a page that already existed could still
+// answer 404 to the next visitor: the miss was cached for the same window. The
+// row and the README keep their own longer caches, so a re-render is cheap.
+export const revalidate = 300;
 export const dynamic = "force-static";
 
 function fmtDate(s: string) {
@@ -83,7 +87,7 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
   const displayName = tool.repo_name || name;
   const [readme, pool] = await Promise.all([
     getReadme(repoPathFromUrl(tool.github_url)),
-    getTopTools(300),
+    getTopTools(60),
   ]);
   const related = relatedTools(tool, pool, 6);
   const toc = readme ? extractHeadings(readme) : [];

@@ -61,8 +61,12 @@ test("tool sitemap is an index of bounded shards", async () => {
   assert.match(queries, /getToolNamesPage[\s\S]*?\.range\(cursor, batchEnd\)/);
   assert.match(queries, /getAllToolNames[\s\S]*?\.in\("status", \["approved", "pending"\]\)/);
   assert.match(queries, /getAllToolNames[\s\S]*?\.order\("stars",[\s\S]*?\.order\("id", \{ ascending: true \}\)/);
-  assert.match(queries, /getCategoryCounts[\s\S]*?\.range\(offset, offset \+ batch - 1\)/);
-  assert.match(queries, /getCategoryCounts[\s\S]*?\.order\("id", \{ ascending: true \}\)/);
+  // Category totals must still cover the whole catalog in bounded batches.
+  // They now come from the one cached catalog summary that every directory
+  // surface reads, so the batched full-catalog read lives there.
+  assert.match(queries, /getCachedCatalogSummary[\s\S]*?\.range\(offset, offset \+ batch - 1\)/);
+  assert.match(queries, /getCachedCatalogSummary[\s\S]*?\.order\("id", \{ ascending: true \}\)/);
+  assert.match(queries, /getCategoryCounts[\s\S]*?getCachedCatalogSummary\(\)/);
   assert.doesNotMatch(queries, /getCategoryCounts[\s\S]*?\.limit\(10000\)/);
 });
 
