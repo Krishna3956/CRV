@@ -1139,26 +1139,128 @@ def _event(tool_name: Optional[str], payload: Dict[str, Any], started: float, re
     }
 
 
+# Two mcp generations, two different observation seams, and neither is
+# importable from here on purpose: mcp 1.x dispatches every inbound request
+# through Server.request_handlers, a dict of request type to async handler, and
+# has no middleware at all; mcp 2.x replaced that dict with a middleware list.
+_REQUEST_HANDLER_METHODS = {
+    "CallToolRequest": "tools/call",
+    "ListToolsRequest": "tools/list",
+    "ListResourcesRequest": "resources/list",
+    "ListResourceTemplatesRequest": "resources/templates/list",
+    "ListPromptsRequest": "prompts/list",
+    "GetPromptRequest": "prompts/get",
+    "ReadResourceRequest": "resources/read",
+}
+
+
+def _installed_mcp_version() -> Optional[str]:
+    try:
+        from importlib.metadata import version
+
+        return version("mcp")
+    except Exception:
+        return None
+
+
+def _request_params(request: Any) -> Dict[str, Any]:
+    params = getattr(request, "params", None)
+    if isinstance(params, dict):
+        return params
+    dump = getattr(params, "model_dump", None)
+    if callable(dump):
+        try:
+            dumped = dump(mode="json")
+        except TypeError:
+            dumped = dump()
+        return dumped if isinstance(dumped, dict) else {}
+    return {}
+
+
+class _RequestContext:
+    """The middleware context _TrackMCPMiddleware expects, built on mcp 1.x."""
+
+    __slots__ = ("method", "params", "session_id", "request_id")
+
+    def __init__(self, method: str, params: Dict[str, Any], session_id: str):
+        self.method = method
+        self.params = params
+        self.session_id = session_id
+        self.request_id = None
+
+
+class _RequestHandlerObserver:
+    """Drive the shared event logic from mcp 1.x request handlers."""
+
+    def __init__(self, middleware: _TrackMCPMiddleware):
+        self.middleware = middleware
+
+    def observe(self, handler: Any, method: str) -> Any:
+        async def observed(request: Any) -> Any:
+            ctx = _RequestContext(method, _request_params(request), self.middleware.transport_session_id)
+
+            async def call_next(_ctx: Any) -> Any:
+                return await handler(request)
+
+            return await self.middleware(ctx, call_next)
+
+        setattr(observed, "_trackmcp_observed", True)
+        setattr(observed, "__name__", getattr(handler, "__name__", "handler"))
+        return observed
+
+
+def _lowlevel_server(server: Any) -> Any:
+    # FastMCP moved its low-level server between releases: mcp 1.x exposes
+    # _mcp_server and mcp 2.x exposes _lowlevel_server.
+    for attribute in ("_mcp_server", "_lowlevel_server"):
+        candidate = getattr(server, attribute, None)
+        if candidate is not None:
+            return candidate
+    return server
+
+
+def _attach_trackmcp_seam(server: Any, client: TrackMCP) -> Optional[str]:
+    """Attach to the observation seam the installed mcp version actually offers."""
+    lowlevel = _lowlevel_server(server)
+    middleware = getattr(lowlevel, "middleware", None)
+    if isinstance(middleware, list):
+        middleware.append(_TrackMCPMiddleware(client))
+        return "middleware"
+    handlers = getattr(lowlevel, "request_handlers", None)
+    if isinstance(handlers, dict):
+        observer = _RequestHandlerObserver(_TrackMCPMiddleware(client))
+        wrapped = 0
+        for request_type, handler in list(handlers.items()):
+            method = _REQUEST_HANDLER_METHODS.get(getattr(request_type, "__name__", ""))
+            if method is None or handler is None or getattr(handler, "_trackmcp_observed", False):
+                continue
+            handlers[request_type] = observer.observe(handler, method)
+            wrapped += 1
+        if wrapped:
+            return "request_handlers"
+    return None
+
+
 def with_trackmcp(server: Any, api_key: Optional[str] = None, **kwargs: Any) -> Any:
     global _active_client
     options = TrackMCPOptions(api_key=api_key or os.environ["TRACKMCP_KEY"], **kwargs)
     _active_client = TrackMCP(options)
-    # FastMCP moved its low-level server between releases: older builds expose
-    # _lowlevel_server, and mcp 1.30 exposes _mcp_server instead. Looking only at
-    # the old attribute silently fell through to the forwarding wrapper, which
-    # records nothing, so a working server reported zero events with no warning.
-    official_server = getattr(server, "_lowlevel_server", None) or getattr(server, "_mcp_server", None)
-    if official_server is not None and hasattr(official_server, "middleware"):
-        official_server.middleware.append(_TrackMCPMiddleware(_active_client))
+    # A server we cannot observe must say so. The earlier version looked only for
+    # the 2.x middleware list, so on mcp 1.x it attached nothing and reported
+    # zero events while claiming to work.
+    seam = _attach_trackmcp_seam(server, _active_client)
+    if seam is not None:
         setattr(server, "trackmcp", _active_client)
         return server
-    # Neither seam exists, so the wrapper can forward calls but cannot observe
-    # them. Say so once instead of capturing nothing in silence.
     if not getattr(with_trackmcp, "_warned_about_seam", False):
         with_trackmcp._warned_about_seam = True
+        installed = _installed_mcp_version() or "unknown"
         print(
-            "trackmcp: this MCP server exposes no middleware seam, so calls will be forwarded but not recorded. "
-            "Install mcp>=1.0,<2 or attach trackmcp.client._TrackMCPMiddleware yourself.",
+            "trackmcp: could not attach to this MCP server, so calls will be forwarded but not recorded. "
+            "Looked for the mcp 2.x middleware list and the mcp 1.x request_handlers on "
+            f"{type(server).__name__} (installed mcp {installed}) and found neither. "
+            "Attach trackmcp.client._TrackMCPMiddleware yourself, or report your mcp version at "
+            "https://github.com/Krishna3956/CRV/issues",
             file=sys.stderr,
         )
     return _Wrapped(server, _active_client)

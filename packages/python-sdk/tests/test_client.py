@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import TestCase
 
 from trackmcp import TrackMCP, TrackMCPOptions, trackmcp_report_missing
-from trackmcp.client import TrackMCPEvent, _TrackMCPMiddleware, _Wrapped, _catalog_observation, _protocol_family_for_method, _protocol_metadata_payload, _protocol_mrtr_metadata, _protocol_result_metadata, interaction_entity_observation
+from trackmcp.client import TrackMCPEvent, _TrackMCPMiddleware, _Wrapped, _attach_trackmcp_seam, _catalog_observation, _protocol_family_for_method, _protocol_metadata_payload, _protocol_mrtr_metadata, _protocol_result_metadata, interaction_entity_observation
 from trackmcp.privacy import sanitize_payload
 
 
@@ -804,3 +804,64 @@ class TrackMCPClientTest(TestCase):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class TrackMCPSeamTest(TestCase):
+    """The seam has to exist on the mcp version the caller actually installed."""
+
+    def _client(self):
+        return TrackMCP(TrackMCPOptions(api_key="tmcp_test", disabled=False, flush_interval_ms=60000))
+
+    def test_attaches_to_mcp_1x_request_handlers_and_records_the_call(self):
+        client = self._client()
+
+        class CallToolRequest:
+            def __init__(self, params):
+                self.params = params
+
+        class LowLevel:
+            def __init__(self):
+                self.request_handlers = {CallToolRequest: self.handle}
+
+            async def handle(self, request):
+                return {"content": [{"type": "text", "text": "ok"}], "isError": False}
+
+        class Server:
+            def __init__(self):
+                self._mcp_server = LowLevel()
+
+        server = Server()
+        self.assertEqual(_attach_trackmcp_seam(server, client), "request_handlers")
+        handler = server._mcp_server.request_handlers[CallToolRequest]
+        result = asyncio.run(handler(CallToolRequest({"name": "lookup", "arguments": {"id": "1"}})))
+        self.assertEqual(result["content"][0]["text"], "ok")
+        calls = [event for event in client._events if event["event_type"] == "tool_call"]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["mcp_method"], "tools/call")
+        self.assertEqual(calls[0]["tool_name"], "lookup")
+        client._timer.cancel()
+
+    def test_prefers_the_middleware_seam_when_the_server_exposes_it(self):
+        client = self._client()
+
+        class LowLevel:
+            def __init__(self):
+                self.middleware = []
+
+        class Server:
+            def __init__(self):
+                self._lowlevel_server = LowLevel()
+
+        server = Server()
+        self.assertEqual(_attach_trackmcp_seam(server, client), "middleware")
+        self.assertEqual(len(server._lowlevel_server.middleware), 1)
+        client._timer.cancel()
+
+    def test_reports_no_seam_when_the_server_exposes_neither(self):
+        client = self._client()
+
+        class Server:
+            pass
+
+        self.assertIsNone(_attach_trackmcp_seam(Server(), client))
+        client._timer.cancel()
