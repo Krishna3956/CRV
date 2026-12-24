@@ -31,10 +31,10 @@ export default function TypeScriptDocsPage() {
 
       <DocSection title="Install">
         <Para>
-          The fastest setup path is <Inline>npx @trackmcp/cli init</Inline>. It installs
+          The fastest setup path is <Inline>npx @trackmcp/cli init</Inline>. It installs{" "}
           <Inline>@trackmcp/sdk</Inline> when missing, reuses a valid local key, or opens
           a secure browser approval flow and writes the resulting key to your local
-          environment. For SSH or CI, use <Inline>--no-browser</Inline> or provide
+          environment. For SSH or CI, use <Inline>--no-browser</Inline> or provide{" "}
           <Inline>TRACKMCP_KEY</Inline> through your secret manager.
         </Para>
         <Code eventName="install_command_copied">{`npx @trackmcp/cli init
@@ -44,7 +44,6 @@ export default function TypeScriptDocsPage() {
         <Code>{`npm i @trackmcp/sdk
 # Optional manual install. The init command installs this automatically when missing.
 # npm install is intentionally silent: it never opens a browser or sends an install ping.
-# Manual fallback:
 # Manual fallback: open /signup on this documentation origin
 # or: pnpm add @trackmcp/sdk / yarn add @trackmcp/sdk`}</Code>
       </DocSection>
@@ -52,11 +51,11 @@ export default function TypeScriptDocsPage() {
       <DocSection id="transport-observer" title="Transport observer (Node MCP client adapter)">
         <Para>
           The transport observer is the separate <Inline>@trackmcp/sdk/client-adapter</Inline> entry point. It is
-          Node.js-only and requires <Inline>@modelcontextprotocol/sdk</Inline> exactly
+          Node.js-only and requires <Inline>@modelcontextprotocol/sdk</Inline> exactly{" "}
           <Inline>1.32.2</Inline>. It rejects browser and Edge runtimes and must not be
           imported by frontend bundles. The caller is responsible for protecting the
-          API key. It supports the official <Inline>StdioClientTransport</Inline>,
-          <Inline>StreamableHTTPClientTransport</Inline>, and
+          API key. It supports the official <Inline>StdioClientTransport</Inline>,{" "}
+          <Inline>StreamableHTTPClientTransport</Inline>, and{" "}
           <Inline>SSEClientTransport</Inline> implementations.
         </Para>
         <Code>{`import { Client } from "@modelcontextprotocol/sdk/client/index.js";
