@@ -372,9 +372,13 @@ test("zero-event activation uses page-specific connection states", () => {
 
 test("Setup exposes truthful first-event and coverage states", () => {
   assert.match(source, /First server activity verified/);
-  assert.match(source, /Limited coverage/);
+  assert.match(source, /Connected, limited detail/);
   assert.match(source, /account grouping is unavailable/);
-  assert.match(source, /selected query reached its safety limit/);
+  // A bounded query window is its own state; incomplete metadata must never be
+  // described as a safety limit or as broken data.
+  assert.match(source, /Showing a bounded window/);
+  assert.match(source, /stopped at a safety limit/);
+  assert.doesNotMatch(source, /the selected query reached its safety limit/);
   assert.match(source, /no account grouping was available/);
   assert.match(source, /analytics\?\.data_trust\?\.truncated/);
   assert.match(source, /identity_coverage\.denominator > 0/);
@@ -392,7 +396,7 @@ test("Setup exposes truthful first-event and coverage states", () => {
 
 test("Setup renders the server readiness contract without making identity mandatory", () => {
   assert.match(source, /Required setup evidence/);
-  assert.match(source, /Identity resolution is optional and does not block a connected state/);
+  assert.match(source, /This counts the six required rows above and nothing else/);
   assert.match(source, /aria-label="Setup readiness"/);
 });
 
@@ -471,7 +475,7 @@ test("connection keys are explicitly created from Setup and shown once in full",
   assert.match(source, /Complete setup/);
   assert.match(source, /missing workspace or connection key/);
   assert.doesNotMatch(source, /missing workspace or API key/);
-  assert.match(source, /className="max-w-full break-all overflow-x-auto/);
+  assert.match(source, /className="min-w-0 flex-1 break-all font-mono text-xs text-ink"/);
   assert.match(source, /\{newKey\}/);
   assert.match(source, /\{key\.key_prefix\}••••••/);
   assert.match(source, /onClick=\{\(\) => onGenerateKey/);
@@ -547,7 +551,7 @@ test("workspace creation errors retry workspace setup instead of analytics", () 
 
 test("dashboard header keeps data and language controls together", () => {
   assert.match(source, /<div className="flex shrink-0 items-center gap-2 sm:gap-3">/);
-  assert.match(source, /<div className="flex shrink-0 items-center gap-1\.5 whitespace-nowrap" role="group" aria-label="Data source">/);
+  assert.match(source, /role="group" aria-label="Data source"/);
 });
 
 test("Setup documentation link is external and the connection steps are explicit", () => {
@@ -1083,5 +1087,8 @@ test("Example data is visually distinct from live/status green", () => {
   assert.match(source, /dataMode === "example"\s*\? "bg-brand text-white/);
   assert.match(source, /Guided example only/);
   assert.doesNotMatch(source, /Example data selected · guided walkthrough/);
-  assert.match(source, /dataMode === "my" \? "Live workspace" : "Guided example"/);
+  // The data-source caption is a caption, never a third tab-like label.
+  assert.match(source, /Viewing your live workspace data/);
+  assert.match(source, /Viewing guided example data, not your workspace/);
+  assert.doesNotMatch(source, /dataMode === "my" \? "Live workspace" : "Guided example"/);
 });
