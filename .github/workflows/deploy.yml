@@ -379,6 +379,39 @@ jobs:
           echo "::error::Running origin did not report the expected immutable release SHA within the retry window."
           exit 1
 
+      # The marketing HTML is cached at the Cloudflare edge under a long origin
+      # s-maxage, and nothing purged it on release, so a page nobody requested
+      # before a deploy could keep serving the previous build. Purge the two
+      # marketing hostnames once the new release is confirmed live. This step is
+      # a no-op until CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_ID are configured,
+      # so a missing credential can never fail or delay a rollout.
+      - name: Purge the Cloudflare cache for the marketing site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" ]]; then
+            echo "Cloudflare purge skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID is not configured."
+            exit 0
+          fi
+          RESPONSE=$(mktemp)
+          STATUS=$(curl --silent --show-error --max-time 30 --output "$RESPONSE" --write-out '%{http_code}' \
+            -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"hosts":["trackmcp.com","www.trackmcp.com"]}' || true)
+          if [[ "$STATUS" != "200" ]] || ! grep -q '"success":true' "$RESPONSE"; then
+            # A stale cache is a smaller problem than a failed release, so this
+            # reports loudly without failing the deployment.
+            echo "::warning::Cloudflare cache purge did not succeed (http=$STATUS)."
+            head -c 500 "$RESPONSE" || true
+            rm -f "$RESPONSE"
+            exit 0
+          fi
+          rm -f "$RESPONSE"
+          echo "Purged the Cloudflare cache for trackmcp.com and www.trackmcp.com."
+
       - name: Audit runtime safety flags
         run: |
           set -euo pipefail
