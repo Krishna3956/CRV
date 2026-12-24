@@ -75,6 +75,7 @@ export type ArtKey =
   | "analytics-metrics-detail"
   | "analytics-architecture-cover"
   | "analytics-architecture-detail"
+  | "client-split"
   | "default";
 
 const C = {
@@ -904,6 +905,41 @@ const AnalyticsMetricsDetailArt = () => <AnalyticsMetricsDetail />;
 const AnalyticsArchitectureCoverArt = () => <AnalyticsArchitectureCover />;
 const AnalyticsArchitectureDetailArt = () => <AnalyticsArchitectureDetail />;
 
+function ClientSplit() {
+  return (
+    <>
+      <Bg />
+      {/* server */}
+      <rect x="36" y="76" width="150" height="88" rx="12" fill={C.white} stroke={C.line} strokeWidth="1.5" />
+      <circle cx="54" cy="96" r="4" fill={C.brand} />
+      <text x="66" y="100" fontFamily="monospace" fontSize="12" fill={C.ink}>mcp-server</text>
+      {["search", "query"].map((t, i) => (
+        <g key={t}>
+          <rect x={50 + i * 64} y="118" width="56" height="24" rx="6" fill={C.mist} stroke={C.line} />
+          <text x={78 + i * 64} y="134" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.muted}>{t}</text>
+        </g>
+      ))}
+      {/* connected client */}
+      <rect x="244" y="42" width="196" height="66" rx="12" fill={C.white} stroke={C.brand} strokeWidth="1.5" />
+      <text x="262" y="68" fontFamily="monospace" fontSize="11" fill={C.ink}>client-a</text>
+      <rect x="262" y="78" width="68" height="18" rx="9" fill={C.brandSoft} />
+      <text x="296" y="91" textAnchor="middle" fontFamily="monospace" fontSize="9" fill={C.brandStrong}>tools: 2</text>
+      <path d="M404 62 l7 7 12 -14" fill="none" stroke={C.brand} strokeWidth="2.5" />
+      {/* failing client */}
+      <rect x="244" y="132" width="196" height="66" rx="12" fill={C.white} stroke={C.red} strokeWidth="1.5" strokeDasharray="5 4" />
+      <text x="262" y="158" fontFamily="monospace" fontSize="11" fill={C.ink}>client-b</text>
+      <rect x="262" y="168" width="68" height="18" rx="9" fill={C.redSoft} />
+      <text x="296" y="181" textAnchor="middle" fontFamily="monospace" fontSize="9" fill={C.red}>tools: 0</text>
+      <path d="M400 164 l14 14 M414 164 l-14 14" stroke={C.red} strokeWidth="2.5" />
+      {/* paths */}
+      <path d="M186 96 H238" stroke={C.brand} strokeWidth="2" />
+      <path d="M238 96 l-7 -4 v8 z" fill={C.brand} />
+      <path d="M186 158 H238" stroke={C.faint} strokeWidth="2" strokeDasharray="4 4" />
+      <path d="M238 158 l-7 -4 v8 z" fill={C.faint} />
+    </>
+  );
+}
+
 function Default() {
   return (
     <>
@@ -927,6 +963,7 @@ const SCENES: Record<ArtKey, () => React.ReactElement> = {
   bars: Bars,
   funnel: Funnel,
   clients: Clients,
+  "client-split": ClientSplit,
   latency: Latency,
   schema: Schema,
   layers: Layers,
