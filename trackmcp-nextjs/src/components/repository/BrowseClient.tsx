@@ -277,6 +277,12 @@ export function BrowseClient({
     // No search, no category: continue the catalog from where the server's
     // snapshot stopped instead of revealing more of the same 300 rows.
     if (category === "all" && !q) {
+      // Reveal the rows the page already shipped before asking the server for
+      // more, so the first clicks cost nothing.
+      if (visible < matches.length) {
+        setVisible((current) => current + 12);
+        return;
+      }
       if (browseLoading || browseExhausted) return;
       setBrowseLoading(true);
       try {
