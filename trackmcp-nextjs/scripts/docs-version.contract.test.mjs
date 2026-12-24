@@ -5,8 +5,9 @@ import test from "node:test";
 
 const root = resolve(process.cwd(), "..");
 const read = (relative) => readFile(resolve(root, relative), "utf8");
-const [docs, traceExplorer, sdkManifest, cliManifest, tsDocs, pythonDocs, goDocs, dotnetDocs, pilotRunbook, executionPlan, gapLedger, contentRelease, pdfTruth, releaseManifest, packageReadiness, readinessLedger] = await Promise.all([
+const [docs, cliDocs, traceExplorer, sdkManifest, cliManifest, tsDocs, pythonDocs, goDocs, dotnetDocs, pilotRunbook, executionPlan, gapLedger, contentRelease, pdfTruth, releaseManifest, packageReadiness, readinessLedger] = await Promise.all([
   read("trackmcp-nextjs/src/app/docs/page.tsx"),
+  read("trackmcp-nextjs/src/app/docs/cli/page.tsx"),
   read("trackmcp-nextjs/src/components/dashboard/TraceExplorer.tsx"),
   read("trackmcp-nextjs/packages/typescript-sdk/package.json"),
   read("trackmcp-nextjs/packages/cli/package.json"),
@@ -31,6 +32,14 @@ test("public quickstart names the currently published CLI and TypeScript SDK ver
   assert.match(docs, new RegExp(`current CLI is ${cliVersion}`));
   assert.match(docs, new RegExp(`current TypeScript SDK is ${sdkVersion}`));
   assert.match(traceExplorer, new RegExp(`sdk_version: "${sdkVersion}"`));
+});
+
+test("the CLI proxy page names the currently published CLI version", () => {
+  // This page named 0.1.13 for two releases, and the version sat against the
+  // following word ("cli@0.1.13package") because JSX drops a newline-only space
+  // after an inline tag. Both are visible to a reader.
+  assert.match(cliDocs, new RegExp(`@trackmcp/cli@${cliVersion}`));
+  assert.doesNotMatch(cliDocs, /<Inline>@trackmcp\/cli@[0-9.]+<\/Inline>\n\s*package/);
 });
 
 test("public quickstart explains the release-train boundary", () => {
