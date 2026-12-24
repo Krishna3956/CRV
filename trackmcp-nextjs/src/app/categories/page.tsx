@@ -9,6 +9,7 @@ import { RepoCTA } from "@/components/repository/RepoListing";
 import { SubmitToolDialog } from "@/components/repository/SubmitToolDialog";
 import { getCategoryCounts } from "@/lib/repository/queries";
 import { CATEGORIES, categorySlug } from "@/lib/repository/types";
+import { formatCount } from "../../lib/format/number";
 
 export const metadata: Metadata = pageMeta({
   title: "MCP categories, browse MCP servers by category | TrackMCP",
@@ -75,7 +76,7 @@ export default async function CategoriesPage() {
                     <div>
                       <div className="text-[15px] font-medium text-ink">{c.id}</div>
                       <div className="text-[12.5px] text-muted">
-                        {(counts[c.id] || 0).toLocaleString()} tools
+                        {formatCount(counts[c.id] || 0)} tools
                       </div>
                     </div>
                   </div>

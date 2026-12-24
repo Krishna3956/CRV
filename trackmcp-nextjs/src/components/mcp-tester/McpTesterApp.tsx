@@ -354,7 +354,7 @@ function timingFor(report: McpTesterReport, phase: McpTesterPhase): number | und
 
 function formatObservedAt(value: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "time unavailable" : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime()) ? "time unavailable" : date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 }
 
 function formatBytes(bytes: number): string {

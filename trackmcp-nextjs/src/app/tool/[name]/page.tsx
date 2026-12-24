@@ -12,6 +12,7 @@ import { ownerFromUrl, repoPathFromUrl, toolSlug } from "@/lib/repository/types"
 import { extractHeadings, shouldShowToc, generateTocSchema } from "@/lib/repository/toc";
 import { TableOfContents } from "@/components/repository/TableOfContents";
 import { metaDescription, pageMeta, serializeJsonLd } from "@/lib/seo";
+import { formatCount } from "../../../lib/format/number";
 
 // A tool page is generated on first request and then kept for five minutes. It
 // used to be six hours, which is how a page that already existed could still
@@ -108,7 +109,7 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
     {
       q: `Is ${displayName} open source?`,
     a: `Yes, it is hosted on GitHub at ${tool.github_url}${
-        tool.stars ? ` and has ${tool.stars.toLocaleString()} stars` : ""
+        tool.stars ? ` and has ${formatCount(tool.stars)} stars` : ""
       }.`,
     },
   ];
@@ -211,7 +212,7 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
               <div className="mt-5 flex flex-wrap items-center gap-5 text-[13px]">
                 <span className="inline-flex items-center gap-1.5 text-body">
                   <Star size={14} className="fill-amber-400 text-amber-400" />
-                  <span className="font-medium">{(tool.stars || 0).toLocaleString()} stars</span>
+                  <span className="font-medium">{formatCount(tool.stars || 0)} stars</span>
                 </span>
                 {tool.language && (
                   <span className="inline-flex items-center gap-1.5 text-muted">

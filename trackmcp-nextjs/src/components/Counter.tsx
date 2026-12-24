@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useInView } from "motion/react";
+import { formatDecimal } from "../lib/format/number";
 
 export function Counter({
   to,
@@ -36,10 +37,7 @@ export function Counter({
     return () => cancelAnimationFrame(raf);
   }, [inView, to, duration]);
 
-  const formatted = val.toLocaleString(undefined, {
-    maximumFractionDigits: decimals,
-    minimumFractionDigits: decimals,
-  });
+  const formatted = formatDecimal(val, decimals);
 
   return (
     <span ref={ref} className={className}>

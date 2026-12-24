@@ -7,6 +7,7 @@ import { RepoListing } from "@/components/repository/RepoListing";
 import { getCategoryCounts, getToolsByCategory } from "@/lib/repository/queries";
 import { categoryFromSlug } from "@/lib/repository/types";
 import { breadcrumbJsonLd, pageMeta, serializeJsonLd } from "@/lib/seo";
+import { formatCount } from "../../../lib/format/number";
 
 export const revalidate = 3600;
 
@@ -44,8 +45,8 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
   const total = counts[category] ?? tools.length;
   const subtitle =
     total > tools.length
-      ? `Showing the top ${tools.length.toLocaleString()} of ${total.toLocaleString()} MCP servers and tools in ${category}, ranked by GitHub stars.`
-      : `${total.toLocaleString()} MCP servers and tools in ${category}, ranked by GitHub stars.`;
+      ? `Showing the top ${formatCount(tools.length)} of ${formatCount(total)} MCP servers and tools in ${category}, ranked by GitHub stars.`
+      : `${formatCount(total)} MCP servers and tools in ${category}, ranked by GitHub stars.`;
   const breadcrumbSchema = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "MCP Categories", path: "/categories" },
