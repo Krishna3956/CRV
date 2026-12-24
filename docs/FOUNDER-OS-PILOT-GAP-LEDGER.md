@@ -158,7 +158,7 @@ Status: active autonomous audit, started 2026-10-21.
 ## 2026-10-30 — active package-truth reconciliation
 
 - [x] The active published train is `@trackmcp/sdk@0.1.26`,
-  `@trackmcp/cli@0.1.14`, and `trackmcp==0.1.18`; public registry evidence is
+  `@trackmcp/cli@0.1.14`, and `trackmcp==0.1.19`; public registry evidence is
   recorded in `FOUNDER-OS-PACKAGE-RELEASE-READINESS.md`.
 - [x] The stale `0.1.12` CLI references in the active package-release row and
   activation summary are superseded by the published CLI entrypoint fix. Older
@@ -186,7 +186,7 @@ Status: active autonomous audit, started 2026-10-21.
 - [x] Publication workflow `40801454555` completed the artifact audit,
   registry preflight, sequential publication, public npm/PyPI verification,
   and provenance attestation.
-- [x] `@trackmcp/sdk@0.1.26` and `trackmcp==0.1.18` are publicly available;
+- [x] `@trackmcp/sdk@0.1.26` and `trackmcp==0.1.19` are publicly available;
   npm integrity is `sha512-uU6C/2FdElACU805Kn4sC780Ap4ZXkJZhwEuag/R16yxvFEQCwYZc3Mw8GHSPSt6igPRcZ3wkmmubEMUPs0Btw==`,
   PyPI wheel/sdist SHA-256 values are recorded in
   `docs/FOUNDER-OS-PACKAGE-RELEASE-READINESS.md`.
@@ -199,7 +199,7 @@ Status: active autonomous audit, started 2026-10-21.
 
 ## 2026-10-29 — coordinated SDK release candidate prepared
 
-- [x] The reviewed source candidate is `@trackmcp/sdk@0.1.26` (release candidate `0.1.25`, published `0.1.26`) and `trackmcp==0.1.18` (release candidate `0.1.16`, published `0.1.18`). It
+- [x] The reviewed source candidate is `@trackmcp/sdk@0.1.26` (release candidate `0.1.25`, published `0.1.26`) and `trackmcp==0.1.19` (release candidate `0.1.16`, published `0.1.19`). It
   batches the edge-compatible ingest user-agent fix
   across the TypeScript and Python artifacts instead of publishing a separate
   micro-release for each source change.
@@ -208,7 +208,7 @@ Status: active autonomous audit, started 2026-10-21.
   gate pass locally.
 - [x] Registry publication was subsequently completed by workflow `40801454555`;
   this earlier candidate note is retained as historical context. The current
-  published baseline is `@trackmcp/sdk@0.1.26` and `trackmcp==0.1.18`.
+  published baseline is `@trackmcp/sdk@0.1.26` and `trackmcp==0.1.19`.
 
 ## 2026-10-29 — retention preview worker published live
 
