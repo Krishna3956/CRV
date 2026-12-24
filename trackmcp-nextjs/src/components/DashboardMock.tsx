@@ -20,6 +20,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { TrackMCPAppIcon } from "./TrackMCPAppIcon";
+import { formatCount } from "../lib/format/number";
 
 /* ─────────────────────────── data ─────────────────────────── */
 
@@ -130,7 +131,7 @@ const INSIGHTS = [
   },
 ] as const;
 
-const nfmt = (n: number) => n.toLocaleString();
+const nfmt = (n: number) => formatCount(n);
 
 /* ─────────────────────────── helpers ─────────────────────────── */
 
