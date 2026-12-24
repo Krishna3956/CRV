@@ -1435,21 +1435,19 @@ export function DashboardApp({
       : alertScopeLoaded
         ? alertLoadState
         : "loading";
-  // A key scoped to a server that has never reported is its own first-event
-  // state: the workspace can hold plenty of events from other servers while a
-  // newly added one still needs the guided check.
+  // "Waiting for a first event" may only appear when the workspace has never
+  // received one. A key name is a label someone typed, not a fact about the
+  // server: the SDK's `service` option is free text and does not have to match
+  // it, and an older unused key can sit next to the key that is actually
+  // sending. Both cases told people their setup had failed while their events
+  // were already counted in the aggregates on the same page.
   const pendingServer = (() => {
     if (isExample || dataMode !== "my" || !workspace || !analytics) return null;
-    const observed = new Set((analytics.services || []).map((name) => name.trim().toLowerCase()));
-    // A key that has already been used has reported, whatever service label
-    // its events carried. The SDK's `service` option is free text and does not
-    // have to match the name typed when the key was created, so keying this
-    // panel on the scope name alone told people their setup had failed while
-    // their events were already counted in the aggregates above.
-    const scoped = keys
+    if (analytics.total_events > 0) return null;
+    const unused = keys
       .filter((key) => !key.revoked_at && !key.last_used_at && typeof key.service_scope === "string" && key.service_scope.trim())
-      .map((key) => key.service_scope!.trim());
-    return scoped.find((name) => !observed.has(name.toLowerCase())) || null;
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return unused.length ? unused[0].service_scope!.trim() : null;
   })();
   const zeroEventState = Boolean(
     workspace &&
