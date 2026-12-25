@@ -149,7 +149,9 @@ test("an ingest outage longer than the process persists the queue and the next r
     assert.equal(code, 143, "SIGTERM exit code");
     assert.ok(existsSync(spoolPath), "an undeliverable queue must be persisted, not lost");
     const spooled = JSON.parse(await readFile(spoolPath, "utf8"));
-    assert.equal(spooled.length, 4, "every undelivered event must be persisted");
+    // Exactly once, not at least once: a spool that carries a batch twice still
+    // delivers a plausible-looking number, which is worse than losing it.
+    assert.equal(spooled.length, 4, `every undelivered event must be persisted exactly once, got ${spooled.length}`);
     assert.match(stderr.join(""), /Persisted 4 event\(s\)/, "the failure must be reported, not silent");
 
     // The outage ends. The next process with the same key and endpoint starts,
@@ -188,7 +190,7 @@ process.stdout.write(JSON.stringify({ recoveredEvents: diagnostics.recoveredEven
       const recoveryCode = await recovery.exited;
       assert.equal(recoveryCode, 0);
       const summary = JSON.parse(recovery.stdout.join("").trim().split("\n").pop());
-      assert.equal(summary.recoveredEvents, 4, "the next run must report the events it recovered");
+      assert.equal(summary.recoveredEvents, 4, `the next run must recover each event exactly once, got ${summary.recoveredEvents}`);
       const deadline = Date.now() + 15_000;
       while (received.flatMap((batch) => batch.events ?? []).length < 4 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
       const delivered = received.flatMap((batch) => batch.events ?? []);
