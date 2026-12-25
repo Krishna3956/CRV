@@ -988,12 +988,19 @@ export class TrackMCPClient {
         const kind = await responseErrorKind(response);
         const retrying = shouldRetry(kind);
         this.emitDiagnostic({ kind, status: response.status, retrying });
-        if (retrying) for (const event of events) this.enqueue(event);
+        // Hand the batch back to the queue before it can be counted twice: it is
+        // owed once, either in flight or queued, never both, or the spool would
+        // carry duplicates.
+        if (retrying) {
+          this.inFlightEvents = [];
+          for (const event of events) this.enqueue(event);
+        }
       })
       .catch((error: unknown) => {
         const kind: TrackMCPDeliveryErrorKind = error && typeof error === "object" && "name" in error && (error as { name?: unknown }).name === "AbortError" ? "aborted" : "network_error";
         this.emitDiagnostic({ kind, retrying: true });
         // Analytics must never affect the user's MCP server. Requeue within the same bounds.
+        this.inFlightEvents = [];
         for (const event of events) this.enqueue(event);
       })
       .finally(() => {
