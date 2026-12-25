@@ -12,12 +12,14 @@ test("health exposes only bounded non-secret runtime identity", async () => {
     const body = await response.json();
     assert.equal(body.status, "ok");
     assert.equal(body.release_sha, "a".repeat(40));
-    for (const key of ["rss_mb", "heap_used_mb", "heap_total_mb"]) {
+    for (const key of ["rss_mb", "heap_used_mb", "heap_total_mb", "heap_limit_mb"]) {
       assert.ok(Number.isInteger(body.memory[key]), `${key} must be an integer`);
       assert.ok(body.memory[key] >= 0, `${key} must not be negative`);
     }
     assert.ok(Number.isInteger(body.uptime_s) && body.uptime_s >= 0);
-    assert.deepEqual(Object.keys(body).sort(), ["memory", "release_sha", "status", "uptime_s"]);
+    assert.ok(body.memory.heap_limit_mb > body.memory.heap_total_mb || body.memory.heap_limit_mb > 0);
+    assert.ok(body.node_options === null || typeof body.node_options === "string");
+    assert.deepEqual(Object.keys(body).sort(), ["memory", "node_options", "release_sha", "status", "uptime_s"]);
   } finally {
     if (previous === undefined) delete process.env.TRACKMCP_RELEASE_SHA;
     else process.env.TRACKMCP_RELEASE_SHA = previous;
