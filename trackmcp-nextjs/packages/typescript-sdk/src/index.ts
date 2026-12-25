@@ -418,6 +418,7 @@ type ExitFlushable = {
   flush(): Promise<void>;
   queueDepth(): number;
   persistQueue(): number;
+  clearSpool(): void;
 };
 
 const clientsWithPendingEvents = new Set<ExitFlushable>();
@@ -445,10 +446,18 @@ async function flushAndPersistAll(deadline: number): Promise<number> {
   const pending = [...clientsWithPendingEvents];
   clientsWithPendingEvents.clear();
   if (pending.length === 0) return 0;
-  await Promise.allSettled(pending.map((client) => drainForExit(client, deadline)));
+  // Persist first, then try to deliver. If the host kills the process during
+  // the drain (docker stop sends SIGKILL after its grace period, and a load
+  // balancer can drop the connection), the queue is already on disk and the
+  // next run delivers it instead of losing it.
   let spooled = 0;
   for (const client of pending) {
     if (client.queueDepth() > 0) spooled += client.persistQueue();
+  }
+  await Promise.allSettled(pending.map((client) => drainForExit(client, deadline)));
+  // Anything delivered is no longer owed to the next run.
+  for (const client of pending) {
+    if (client.queueDepth() === 0) client.clearSpool();
   }
   return spooled;
 }
@@ -842,6 +851,17 @@ export class TrackMCPClient {
     } catch {
       // Persistence is best effort: it must never block or fail the host process.
       return 0;
+    }
+  }
+
+  /** Drop the spool once its events are delivered. */
+  clearSpool(): void {
+    const file = this.spoolFile();
+    if (!file) return;
+    try {
+      rmSync(file, { force: true });
+    } catch {
+      // A spool that cannot be removed is harmless: recovery merges and clears it.
     }
   }
 
