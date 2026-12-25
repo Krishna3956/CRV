@@ -29,10 +29,12 @@ export default function GoDocsPage() {
 defer client.Flush()
 
 // At your MCP middleware or transport boundary:
+// Success and IsError are *bool so "unknown" stays distinguishable from false.
+ok := true
 client.Capture(trackmcp.Event{
     EventType: "tool_call",
-    ToolName: "lookup",
-    Success: true,
+    ToolName:  "lookup",
+    Success:   &ok,
 })`}</Code>
       <Para>Telemetry is asynchronous and fail-open: delivery errors do not block the MCP request. Keep captures bounded and never put API keys, OAuth tokens, prompts, results, or raw customer identifiers in event fields.</Para>
       <Para>Release labels are metadata only; they do not identify a customer or assert deployment health.</Para>
