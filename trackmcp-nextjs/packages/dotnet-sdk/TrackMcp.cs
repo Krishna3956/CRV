@@ -381,7 +381,23 @@ public sealed class TrackMcpClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, _options.Endpoint) { Content = new StringContent(JsonSerializer.Serialize(new { events }), Encoding.UTF8, "application/json") };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
         request.Headers.UserAgent.ParseAdd(EdgeUserAgent);
-        try { using var response = await _http.SendAsync(request, cancellationToken); if (!response.IsSuccessStatusCode) lock (_gate) { _queue.InsertRange(0, events); } } catch { lock (_gate) { _queue.InsertRange(0, events); } }
+        try
+        {
+            using var response = await _http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                lock (_gate) { _queue.InsertRange(0, events); }
+                // Fail-open must not mean fail-silent: a rejected key or a blocked edge
+                // looked identical to a working install until the dashboard was opened.
+                Console.Error.WriteLine($"trackmcp: ingest returned HTTP {(int)response.StatusCode}: {body.Trim()} (event kept in the bounded retry queue)");
+            }
+        }
+        catch (Exception error)
+        {
+            lock (_gate) { _queue.InsertRange(0, events); }
+            Console.Error.WriteLine($"trackmcp: ingest delivery failed: {error.GetType().Name}: {error.Message} (event kept in the bounded retry queue)");
+        }
     }
 
     public void Dispose() { FlushAsync().GetAwaiter().GetResult(); _http.Dispose(); }

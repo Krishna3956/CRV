@@ -63,12 +63,24 @@ npx @trackmcp/cli proxy -- npx my-mcp-server`}</Code>
       </Para>
     </DocSection>
 
+    <DocSection id="scope" title="What the proxy does and does not produce">
+      <Para>
+        The proxy emits bounded protocol metadata only: direction, transport, a safe
+        method label, and a one-way message hash. A proxied <Inline>tools/call</Inline>{" "}
+        therefore does not become a tool call in analytics, and the proxy does not
+        create sessions. Observed work, tool reliability, latency, capability and
+        journey views stay empty on a proxy-only workspace. Use the TypeScript or
+        Python SDK at the server boundary when those metrics matter.
+      </Para>
+    </DocSection>
+
     <DocSection id="verify" title="Verify the integration">
       <Para>
         Start the proxy with a disposable development key, make one real MCP request,
-        and then check the workspace activity view. A successful child process is not
-        proof that telemetry arrived; the dashboard must show the corresponding
-        metadata event. Revoke the development key after testing.
+        and then check the protocol evidence panel on Evidence, where proxy events
+        appear as bounded protocol metadata. A successful child process is not proof
+        that telemetry arrived; the panel must show the corresponding method entries.
+        Revoke the development key after testing.
       </Para>
     </DocSection>
   </DocsShell>;

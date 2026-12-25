@@ -56,7 +56,10 @@ function boundedMessage(line, direction, now) {
 
 export function parseProxyArgs(argv) {
   const separator = argv.indexOf("--");
-  if (separator < 1 || !argv[separator + 1]) throw new Error("Usage: trackmcp proxy -- <mcp-server-command> [args…]");
+  // argv arrives here with the "proxy" token already removed, so "--" is at index 0
+  // for the documented form (`trackmcp proxy -- <cmd>`). Requiring separator >= 1
+  // rejected every documented invocation.
+  if (separator < 0 || !argv[separator + 1]) throw new Error("Usage: trackmcp proxy -- <mcp-server-command> [args…]");
   const flags = { endpoint: DEFAULT_ENDPOINT, service: process.env.TRACKMCP_SERVICE || "mcp-stdio", environment: process.env.TRACKMCP_ENVIRONMENT || "production" };
   for (const arg of argv.slice(0, separator)) {
     if (arg.startsWith("--endpoint=")) flags.endpoint = arg.slice("--endpoint=".length);
