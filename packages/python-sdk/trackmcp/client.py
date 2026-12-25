@@ -7,6 +7,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import re
 import threading
 import time
@@ -126,6 +127,12 @@ class TrackMCPOptions:
     max_batch_size: int = DEFAULT_MAX_BATCH_SIZE
     max_queue_events: int = DEFAULT_MAX_QUEUE_EVENTS
     max_queue_bytes: int = DEFAULT_MAX_QUEUE_BYTES
+    # The queue lives in memory, so a process that exits during an ingest outage
+    # loses everything it had queued. Mirror the queue to an append-only spool
+    # file and replay it on the next start. Set spool=False to opt out, or
+    # spool_path to choose the file (default: $TRACKMCP_SPOOL_DIR or ~/.trackmcp).
+    spool: bool = True
+    spool_path: Optional[str] = None
     correlation_mode: TrackMCPCorrelationMode = "none"
     correlation_resolver: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None
     issued_handle_field: str = "__trackmcp_correlation_handle"
@@ -398,6 +405,9 @@ class TrackMCP:
         self._tool_catalog: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._timer = None
+        self._spool_path = self._resolve_spool_path() if (options.spool and not options.disabled) else None
+        if self._spool_path:
+            self._recover_spool()
         if not options.disabled:
             self._timer = threading.Timer(options.flush_interval_ms / 1000, self._scheduled_flush)
             self._timer.daemon = True
@@ -410,6 +420,100 @@ class TrackMCP:
                 atexit.register(self._flush_on_exit)
             except Exception:
                 pass
+
+    def _resolve_spool_path(self) -> Optional[str]:
+        try:
+            if self.options.spool_path:
+                return os.path.expanduser(self.options.spool_path)
+            base = os.environ.get("TRACKMCP_SPOOL_DIR") or os.path.join(os.path.expanduser("~"), ".trackmcp")
+            try:
+                os.makedirs(base, mode=0o700, exist_ok=True)
+            except OSError:
+                base = tempfile.gettempdir()
+            # Keyed by workspace key and service only: a corrected endpoint must still
+            # replay what an earlier run queued, so the endpoint is not part of the identity.
+            digest = _sha256({"key": self.options.api_key, "service": self.options.service})[:12]
+            return os.path.join(base, f"spool-{digest}.jsonl")
+        except Exception:
+            return None
+
+    def _recover_spool(self) -> None:
+        """Replay a spool left behind by a process that exited mid-outage."""
+        path = self._spool_path
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                lines = handle.readlines()
+        except FileNotFoundError:
+            return
+        except OSError:
+            return
+        recovered = 0
+        max_bytes = max(1, int(self.options.max_queue_bytes))
+        with self._lock:
+            for line in lines:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                size = payload_byte_length(event)
+                if not size or size > max_bytes:
+                    continue
+                self._events.append(event)
+                self._queue_bytes += size
+                recovered += 1
+            while len(self._events) > max(1, int(self.options.max_queue_events)) or self._queue_bytes > max_bytes:
+                dropped = self._events.pop(0)
+                self._queue_bytes = max(0, self._queue_bytes - payload_byte_length(dropped))
+                self._diagnostics["dropped_events"] += 1
+        self._rewrite_spool()
+        if recovered:
+            print(
+                f"trackmcp: recovered {recovered} queued events from {path} after a restart; "
+                "they will be delivered on the next flush.",
+                file=sys.stderr,
+            )
+
+    def _append_spool(self, event: TrackMCPEvent) -> None:
+        path = self._spool_path
+        if not path:
+            return
+        try:
+            # Create the file with 0600 from the first byte rather than widening it
+            # afterwards: an append that creates the file would otherwise inherit
+            # the process umask, and these lines carry captured event payloads.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def _rewrite_spool(self) -> None:
+        """Keep the file equal to the in-memory queue (delivered events leave it)."""
+        path = self._spool_path
+        if not path:
+            return
+        try:
+            with self._lock:
+                snapshot = list(self._events)
+            temp_path = f"{path}.tmp"
+            # The temp file is created at 0600 before any payload is written, so
+            # there is no window where the spool exists with default permissions.
+            temp_fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
+                for event in snapshot:
+                    handle.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
+            os.replace(temp_path, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        except OSError:
+            pass
 
     def _flush_on_exit(self) -> None:
         try:
@@ -784,12 +888,13 @@ class TrackMCP:
             prepared["payload_size_bytes"] = 0
         return prepared
 
-    def _enqueue(self, event: TrackMCPEvent) -> None:
+    def _enqueue(self, event: TrackMCPEvent, *, spool: bool = True) -> None:
         event_bytes = payload_byte_length(event)
         max_queue_bytes = max(1, int(self.options.max_queue_bytes))
         if not event_bytes or event_bytes > max_queue_bytes:
             self._diagnostics["dropped_events"] += 1
             return
+        dropped_any = False
         with self._lock:
             self._events.append(event)
             self._queue_bytes += event_bytes
@@ -797,6 +902,12 @@ class TrackMCP:
                 dropped = self._events.pop(0)
                 self._queue_bytes = max(0, self._queue_bytes - payload_byte_length(dropped))
                 self._diagnostics["dropped_events"] += 1
+                dropped_any = True
+        # Requeued events are already in the spool; only new ones are appended.
+        if spool:
+            self._append_spool(event)
+        if dropped_any:
+            self._rewrite_spool()
 
     def get_diagnostics(self) -> Dict[str, int]:
         with self._lock:
@@ -874,9 +985,11 @@ class TrackMCP:
                 if response.status >= 300:
                     raise RuntimeError(f"TrackMCP ingest returned {response.status}")
                 self._record_delivery(len(events), None)
+                self._rewrite_spool()
         except Exception as error:
             for event in events:
-                self._enqueue(event)
+                self._enqueue(event, spool=False)
+            self._rewrite_spool()
             self._record_delivery(0, _delivery_error_text(error), requeued=len(events))
 
     def _scheduled_flush(self) -> None:
