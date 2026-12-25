@@ -1,0 +1,83 @@
+name: Inspect origin health and logs
+
+on:
+  workflow_dispatch:
+    inputs:
+      poll_minutes:
+        description: "Minutes to poll /api/health and /dashboard"
+        required: false
+        default: "12"
+      window_start:
+        description: "CloudWatch window start (ISO8601 UTC), optional"
+        required: false
+        default: ""
+      window_end:
+        description: "CloudWatch window end (ISO8601 UTC), optional"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Poll the origin every 20 seconds
+        run: |
+          set -uo pipefail
+          minutes="${{ inputs.poll_minutes }}"
+          end=$(( $(date +%s) + minutes * 60 ))
+          echo "started_at=$(date -u +%FT%TZ)"
+          printf '%-22s %-34s %-6s %-7s %s\n' "time" "url" "status" "ms" "release_sha_or_note"
+          while [ "$(date +%s)" -lt "$end" ]; do
+            for path in "/api/health" "/dashboard"; do
+              out=$(mktemp)
+              code=$(curl -sS -o "$out" -w '%{http_code}' --max-time 25 "https://app.trackmcp.com${path}?cb=$(date +%s%N)" 2>/dev/null || echo "ERR")
+              ms=$(( $(date +%s%N) / 1000000 ))
+              sha=$(python3 - "$out" <<'PY' 2>/dev/null || true
+import json,sys
+try:
+    print(json.load(open(sys.argv[1])).get("release_sha",""))
+except Exception:
+    print("")
+PY
+)
+              note="$sha"
+              if [ -z "$note" ]; then note=$(head -c 80 "$out" | tr -d '\n' | tr -s ' '); fi
+              printf '%-22s %-34s %-6s %-7s %s\n' "$(date -u +%FT%TZ)" "$path" "$code" "$ms" "$note"
+              rm -f "$out"
+            done
+            sleep 20
+          done
+          echo "finished_at=$(date -u +%FT%TZ)"
+
+  aws:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Describe the App Runner service
+        continue-on-error: true
+        run: |
+          aws apprunner list-services --region ap-south-1 --output json | head -c 4000
+          svc=$(aws apprunner list-services --region ap-south-1 --query 'ServiceSummaryList[0].ServiceArn' --output text)
+          echo "service=$svc"
+          aws apprunner describe-service --service-arn "$svc" --region ap-south-1 --query 'Service.{Status:Status,Instance:InstanceConfiguration,Health:HealthCheckConfiguration,AutoScaling:AutoScalingConfigurationSummary,Updated:UpdatedAt}' --output json
+      - name: Read CloudWatch logs
+        continue-on-error: true
+        run: |
+          start="${{ inputs.window_start }}"
+          end="${{ inputs.window_end }}"
+          args=(--log-group-name /aws/apprunner/trackmcp-web)
+          echo "groups:"
+          aws logs describe-log-groups --log-group-name-prefix /aws/apprunner --region ap-south-1 --output json | head -c 2000
+          if [ -n "$start" ] && [ -n "$end" ]; then
+            args+=(--start-time "$(date -d "$start" +%s000)" --end-time "$(date -d "$end" +%s000)")
+          else
+            args+=(--start-time "$(( ($(date +%s) - 3600) * 1000 ))")
+          fi
+          aws logs filter-log-events "${args[@]}" --region ap-south-1 --limit 200 --output json 2>&1 | head -c 12000
