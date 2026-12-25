@@ -1,36 +1,111 @@
-import { getHeapStatistics } from "node:v8";
+import { appendFileSync, readFileSync } from "node:fs";
+import { recordRoute, routeCounts } from "../../../lib/diagnostics/route-counters.ts";
+import { getHeapSpaceStatistics, getHeapStatistics } from "node:v8";
 import { NextResponse } from "next/server.js";
 
 /**
- * Public, credential-free runtime identity for deployment verification.
- * A commit SHA is non-secret release metadata; no configuration or customer
- * data is returned here. Unknown is explicit so an image built outside the
- * release workflow cannot be mistaken for a verified candidate.
+ * Public, credential-free runtime identity and process diagnostics.
+ *
+ * A commit SHA is non-secret release metadata, and so are memory sizes, V8
+ * space totals, per-route request counts and the instance hostname. No
+ * configuration, no customer data, no payloads, no identifiers.
+ *
+ * The point of the diagnostics is a crash this service had: a process that
+ * died at the heap ceiling every half hour while a second instance of the same
+ * build sat flat at 85 MB. Totals alone could not say whether the growth was
+ * retained objects, one huge buffer, or something outside the V8 heap, so this
+ * reports the per-space breakdown and the external/arrayBuffer counters too.
+ * `samples` carries the recent shape of this instance, including across a
+ * process restart on the same instance, so a death leaves evidence rather than
+ * a gap between two polls.
  */
+const MAX_SAMPLES = 24;
+const MAX_ROUTES = 64;
+const SAMPLE_FILE = "/tmp/trackmcp-health-samples.jsonl";
+
+type Sample = { at: string; uptime_s: number; rss_mb: number; heap_used_mb: number };
+
+type Diagnostics = {
+  samples: Sample[];
+  routes: Map<string, number>;
+  instance: string;
+};
+
+// Module scope, but bounded twice over: one entry per known route (the map is
+// capped and stops growing), and a fixed-length ring of samples. This endpoint
+// is what is being used to investigate a suspected unbounded accumulator, so it
+// must not become one.
+const diagnostics: Diagnostics = {
+  samples: [],
+  routes: new Map(),
+  instance: typeof process.env.HOSTNAME === "string" && process.env.HOSTNAME ? process.env.HOSTNAME.slice(0, 64) : "unknown",
+};
+
+let hydrated = false;
+
+function hydrateSamples(): void {
+  if (hydrated) return;
+  hydrated = true;
+  try {
+    // Best effort only: a read-only or full filesystem must never break health.
+    const raw = readFileSync(SAMPLE_FILE, "utf8");
+    const parsed = raw.split("\n").filter(Boolean).slice(-MAX_SAMPLES);
+    for (const line of parsed) {
+      try {
+        const sample = JSON.parse(line) as Sample;
+        if (typeof sample?.uptime_s === "number" && typeof sample?.heap_used_mb === "number") diagnostics.samples.push(sample);
+      } catch {
+        // A truncated tail line is expected after a hard kill; skip it.
+      }
+    }
+  } catch {
+    // No file yet.
+  }
+}
+
+function record(sample: Sample): void {
+  diagnostics.samples.push(sample);
+  while (diagnostics.samples.length > MAX_SAMPLES) diagnostics.samples.shift();
+  try {
+    appendFileSync(SAMPLE_FILE, `${JSON.stringify(sample)}\n`);
+  } catch {
+    // Best effort; the in-process ring is still reported.
+  }
+}
+
 export function GET() {
+  hydrateSamples();
   const releaseSha = process.env.TRACKMCP_RELEASE_SHA;
-  // Three integers, no configuration and no customer data. A process that dies
-  // at the heap ceiling is otherwise indistinguishable from one that dies in a
-  // single request: the only memory evidence today is a GC dump written at the
-  // moment of death. Polled over a few minutes these numbers say whether the
-  // heap climbs steadily from boot or jumps, which is the difference between a
-  // leak and a spike.
   const usage = process.memoryUsage();
   const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
+  const sample: Sample = {
+    at: new Date().toISOString(),
+    uptime_s: Math.round(process.uptime()),
+    rss_mb: megabytes(usage.rss),
+    heap_used_mb: megabytes(usage.heapUsed),
+  };
+  record(sample);
+  recordRoute("/api/health");
   return NextResponse.json(
     {
       status: "ok",
       release_sha: typeof releaseSha === "string" && /^[0-9a-f]{40}$/.test(releaseSha) ? releaseSha : "unknown",
+      instance: diagnostics.instance,
       memory: {
         rss_mb: megabytes(usage.rss),
         heap_used_mb: megabytes(usage.heapUsed),
         heap_total_mb: megabytes(usage.heapTotal),
-        // The ceiling the runtime actually adopted, not the one the service
-        // configuration asks for. A process that caps itself below its
-        // container is a crash with a config cause, and this is the number
-        // that says whether that is happening.
         heap_limit_mb: megabytes(getHeapStatistics().heap_size_limit),
+        external_mb: megabytes(usage.external),
+        array_buffers_mb: megabytes(usage.arrayBuffers),
       },
+      spaces: getHeapSpaceStatistics().map((space) => ({
+        name: space.space_name,
+        size_mb: megabytes(space.space_size),
+        used_mb: megabytes(space.space_used_size),
+      })),
+      requests: routeCounts(),
+      samples: diagnostics.samples.slice(-MAX_SAMPLES),
       node_options: typeof process.env.NODE_OPTIONS === "string" ? process.env.NODE_OPTIONS : null,
       uptime_s: Math.round(process.uptime()),
     },

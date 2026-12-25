@@ -14,6 +14,7 @@ import { classifyTrackMCPProtocolSignal, protocolFamilyForCapabilityName, protoc
 import { evaluateWorkerHealth } from "../../../../lib/telemetry/worker-health.ts";
 import { correlateCatalogNotifications, type CatalogNotificationInput } from "../../../../lib/telemetry/catalog-correlations.ts";
 import { decodeCatalogCursor, encodeCatalogCursor } from "../../../../lib/telemetry/catalog-cursor.ts";
+import { recordRoute } from "../../../../lib/diagnostics/route-counters.ts";
 
 type EventRow = {
   event_id: string;
@@ -247,6 +248,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     since = start.toISOString();
     until = new Date(end.getTime() + 86400000).toISOString();
   }
+  recordRoute("/api/v1/analytics");
   const cacheKey = analyticsCacheKey(workspaceId, apiKey, url.search);
   const cachedBody = readCachedAnalytics(supabase, cacheKey);
   if (cachedBody) return NextResponse.json(cachedBody);
