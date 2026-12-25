@@ -7,9 +7,9 @@ used here and no package is published automatically.
 
 | Package | Version | Evidence |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.27` | npm HTTP 200; published 25 Dec with the exit-flush fix, verified from the installed package by an immediate-exit script that delivered its event |
-| `@trackmcp/cli` | `0.1.14` | npm HTTP 200; the headless `init --no-browser` fix is merged on main but held back until the train resumes |
-| `trackmcp` | `0.1.20` | PyPI HTTP 200; unchanged by this train |
+| `@trackmcp/sdk` | `0.1.28` | release candidate for the resumed train: SIGTERM and SIGINT drain the queue before exit, and a queue that outlives an ingest outage is persisted and delivered by the next run |
+| `@trackmcp/cli` | `0.1.15` | release candidate for the resumed train: the headless `init --no-browser` fix |
+| `trackmcp` | `0.1.21` | release candidate for the resumed train: version alignment only, no functional change |
 
 ## 2026-10-30 — CLI entrypoint patch published
 
