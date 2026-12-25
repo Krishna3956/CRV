@@ -1,6 +1,6 @@
 {
   "name": "@trackmcp/sdk",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "Observability SDK for MCP servers",
   "keywords": [
     "mcp",
