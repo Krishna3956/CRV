@@ -12,7 +12,11 @@ test("packed CLI installs cleanly and executes through the npm bin symlink", asy
   const npmEnv = { ...process.env, npm_config_cache: join(root, "npm-cache") };
   await Promise.all([mkdir(packDir), mkdir(consumer)]);
   try {
-    const result = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", packDir], { cwd: new URL("..", import.meta.url), env: npmEnv, encoding: "utf8" }))[0];
+    // npm 10 returns an array of pack results; npm 11 returns the same records
+    // keyed by package name. The publish runner ships npm 11, so read both
+    // shapes instead of indexing [0] and reading an undefined filename there.
+    const packed = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", packDir], { cwd: new URL("..", import.meta.url), env: npmEnv, encoding: "utf8" }));
+    const result = Array.isArray(packed) ? packed[0] : Object.values(packed)[0];
     const tarball = join(packDir, result.filename);
     await writeFile(join(consumer, "package.json"), JSON.stringify({ name: "trackmcp-cli-consumer", private: true, type: "module", dependencies: { "@trackmcp/cli": `file:${tarball}` } }));
     execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: consumer, env: npmEnv, stdio: "pipe" });

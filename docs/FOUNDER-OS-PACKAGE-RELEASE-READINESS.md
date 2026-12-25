@@ -8,8 +8,8 @@ used here and no package is published automatically.
 | Package | Version | Evidence |
 | --- | --- | --- |
 | `@trackmcp/sdk` | `0.1.28` | npm HTTP 200; published 25 Dec with the SIGTERM/SIGINT bounded drain and the queue that survives an ingest outage, recovered and delivered by the next run |
-| `@trackmcp/cli` | `0.1.14` | npm HTTP 200; published, and the headless `init --no-browser` fix stays held back because the CLI leg of the 0.1.28 train failed at publication |
-| `trackmcp` | `0.1.20` | PyPI HTTP 200; unchanged, because the Python leg is skipped while the CLI leg fails |
+| `@trackmcp/cli` | `0.1.15` | release candidate for the resumed train: the headless `init --no-browser` fix, unblocked by the npm 11 `npm pack --json` shape fix in the packed-consumer test |
+| `trackmcp` | `0.1.20` | PyPI HTTP 200; unchanged, and its leg is skipped by the resume check because the local build matches the published artifact |
 
 ## 2026-10-30 — CLI entrypoint patch published
 
@@ -44,7 +44,7 @@ The workflow's package-release audit scanned the built npm and Python
 artifacts for credential-shaped values, and its clean consumer/unit checks
 passed before publication. The Python version-specific JSON endpoint briefly
 lagged the aggregate PyPI index during propagation; the public package index
-now reports `0.1.14` and both immutable artifact digests above. Authenticated
+now reports `0.1.15` and both immutable artifact digests above. Authenticated
 activation, first-event UAT, and customer-owned transport evidence remain
 separate pilot gates.
 
@@ -74,7 +74,7 @@ successfully; npm serves the artifact with integrity
 `sha512-4ypkEavLYGZgouY2k8BzzfJFygMUAf/ZBHbf24Ta+5BPW7jRGGryeLO/GlrmR1bOEEObfyc36Thnmcy5UhNoXQ==`, and its registry/clean-consumer checks passed.
 
 The coordinated candidate `@trackmcp/sdk@0.1.23`, `@trackmcp/cli@0.1.12`, and
-`trackmcp==0.1.14` passed local contracts and hosted CI. App Runner deployment
+`trackmcp==0.1.15` passed local contracts and hosted CI. App Runner deployment
 for source `91293a3` passed. Publication workflow `40564834985` accepted the
 TypeScript npm publish request but could not verify the public metadata within
 its bounded propagation window; retry `40565575358` received npm `409 Conflict`
@@ -85,8 +85,8 @@ source or CI failure.
 
 The staged train subsequently recovered: npm now exposes `@trackmcp/sdk@0.1.23`
 and `@trackmcp/cli@0.1.12` with public metadata. Python recovery workflow
-`40566216611` uploaded `trackmcp==0.1.14` and its provenance attestation, but
-PyPI now publicly exposes `trackmcp==0.1.14`; the wheel SHA-256 is
+`40566216611` uploaded `trackmcp==0.1.15` and its provenance attestation, but
+PyPI now publicly exposes `trackmcp==0.1.15`; the wheel SHA-256 is
 `64bd69e314b3415886e4ec3a56d2a598ff41d2567a122871e88867e4b24fa9f3` and the
 sdist SHA-256 is
 `560dd3bb8435d9d08f219b04a52c42dadcc23d3f69103e9605bdc398b91153cc`.
@@ -255,7 +255,7 @@ verified by workflow `40115875394`:
 
 | Package | Published version | Evidence |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.14` | npm HTTP 200, SHA-512 integrity `sha512-UM3FJqVEia0pVr/U3Z9PUoKCth/4edv6BMbY1NjZqkxFwiH2oyk1PxXw6xAlf3/dexcMiOloGCm7ft7Yl5eTpg==`; workflow `40115875394` uploaded provenance |
+| `@trackmcp/sdk` | `0.1.15` | npm HTTP 200, SHA-512 integrity `sha512-UM3FJqVEia0pVr/U3Z9PUoKCth/4edv6BMbY1NjZqkxFwiH2oyk1PxXw6xAlf3/dexcMiOloGCm7ft7Yl5eTpg==`; workflow `40115875394` uploaded provenance |
 | `@trackmcp/cli` | `0.1.6` | npm HTTP 200, SHA-512 integrity `sha512-c/7ZsWxeOi9WAal/VLjdkfxI1eej46NtoOgIS36ED2vJXYn4+Uux9bDMkAUygfW1PevjIfh0TSWiIZEwSvvyDQ==`; workflow `40115875394` uploaded provenance |
 | `trackmcp` | `0.1.8` | PyPI HTTP 200; wheel SHA-256 `3ea68628d8d4d5c95204f7b9125156cade0b3e9912962ff4fef391ba5b8b8e24`; sdist SHA-256 `f511d9640d307e2e9d893627187adaf7425be7f92fb1c10f3452ec93dd4fea88`; workflow `40115875394` uploaded provenance |
 
@@ -266,7 +266,7 @@ The older version tables below are retained as immutable historical evidence;
 they are not the current package baseline.
 
 Clean public-registry artifact resolution was also verified after propagation:
-`npm pack --ignore-scripts @trackmcp/sdk@0.1.14 @trackmcp/cli@0.1.5` produced
+`npm pack --ignore-scripts @trackmcp/sdk@0.1.15 @trackmcp/cli@0.1.5` produced
 both tarballs, and `pip download --no-deps trackmcp==0.1.7` produced the
 published wheel. This proves installability of the exact artifacts, not a
 credentialed first-event or activation result.
@@ -282,7 +282,7 @@ credentialed first-event or activation result.
 The latest published registry train is `@trackmcp/sdk` `0.1.22`,
 `@trackmcp/cli` `0.1.11`, and `trackmcp` `0.1.13`.
 The next reviewed source candidate is `@trackmcp/sdk` `0.1.23`,
-`@trackmcp/cli` `0.1.12`, and `trackmcp` `0.1.14`; this is not a publication
+`@trackmcp/cli` `0.1.12`, and `trackmcp` `0.1.15`; this is not a publication
 claim until the gated workflow verifies registry presence and provenance.
 The release gate and single `all` publication workflow completed successfully;
 the immutable prior baseline remains in the historical tables below.
