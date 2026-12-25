@@ -950,7 +950,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const promptCallEvents = promptEvents.filter((event) => event.mcp_method === "prompts/get");
   type SurfaceEvent = { event_id?: unknown; mcp_method?: unknown; started_at?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown; direction?: unknown; request_id?: unknown; session_id?: unknown };
   type SurfaceOutcome = "complete" | "stalled" | "errored" | "unknown";
-  type SurfaceSummary = { interactions: number; observations: number; complete: number; stalled: number; errored: number; unknown: number; linked_retry_count: number; by_method: Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }> };
+  type SurfaceSummary = { interactions: number; observations: number; complete: number; stalled: number; errored: number; unknown: number; linked_retry_count: number; by_method: Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }>; starts: Array<{ method: string; started_at: string }> };
   const surfaceOutcome = (event: SurfaceEvent): SurfaceOutcome => {
     // Do not let success:true turn an explicit input request into completion.
     // A missing result type remains unknown: it is never an inferred success
@@ -966,7 +966,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     return "unknown";
   };
   const surfaceSummary = (items: SurfaceEvent[]): SurfaceSummary => {
-    const interactions = new Map<string, { method: string; outcome: SurfaceOutcome; observations: number }>();
+    const interactions = new Map<string, { method: string; outcome: SurfaceOutcome; observations: number; started_at: string }>();
     for (const [index, event] of items.entries()) {
       const interactionId = typeof event.interaction_id === "string" && event.interaction_id ? event.interaction_id : null;
       const requestState = typeof event.request_state_hash === "string" && event.request_state_hash ? event.request_state_hash : null;
@@ -1005,11 +1005,16 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       if (current) {
         current.outcome = surfaceOutcome(event);
         current.observations += 1;
-      } else interactions.set(key, { method, outcome: surfaceOutcome(event), observations: 1 });
+      } else interactions.set(key, { method, outcome: surfaceOutcome(event), observations: 1, started_at: typeof event.started_at === "string" ? event.started_at : "" });
     }
     const by_method = new Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }>();
     let complete = 0; let stalled = 0; let errored = 0; let unknown = 0; let linked_retry_count = 0;
+    // One interaction starts once. The trend counts these starts so that a
+    // linked retry cannot show up as a second read in the chart while the KPI
+    // beside it counts one interaction.
+    const starts: Array<{ method: string; started_at: string }> = [];
     for (const interaction of interactions.values()) {
+      starts.push({ method: interaction.method, started_at: interaction.started_at });
       if (interaction.outcome === "complete") complete += 1;
       if (interaction.outcome === "stalled") stalled += 1;
       if (interaction.outcome === "errored") errored += 1;
@@ -1020,7 +1025,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       method[interaction.outcome] += 1;
       by_method.set(interaction.method, method);
     }
-    return { interactions: interactions.size, observations: items.length, complete, stalled, errored, unknown, linked_retry_count, by_method };
+    return { interactions: interactions.size, observations: items.length, complete, stalled, errored, unknown, linked_retry_count, by_method, starts };
   };
   const resourceSummary = surfaceSummary(resourceReadEvents);
   const promptSummary = surfaceSummary(promptCallEvents);
@@ -1037,12 +1042,12 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       unknown_rate: value.interactions ? value.unknown / value.interactions : null,
     }));
   const surfaceTrend = new Map<string, number>();
-  for (const event of [...resourceReadEvents, ...promptCallEvents]) {
-    const timestamp = Date.parse(event.started_at);
+  for (const start of [...resourceSummary.starts, ...promptSummary.starts]) {
+    const timestamp = Date.parse(start.started_at);
     if (!Number.isFinite(timestamp)) continue;
     const bucket = new Date(timestamp); bucket.setUTCDate(bucket.getUTCDate() - bucket.getUTCDay()); bucket.setUTCHours(0, 0, 0, 0);
-    const kind = event.mcp_method?.startsWith("prompts/") ? "prompt" : "resource";
-    const name = event.mcp_method || `${kind} (hashed identity)`;
+    const kind = start.method.startsWith("prompts/") ? "prompt" : "resource";
+    const name = start.method;
     const key = `${bucket.toISOString().slice(0, 10)}|${kind}|${name}`;
     surfaceTrend.set(key, (surfaceTrend.get(key) || 0) + 1);
   }
