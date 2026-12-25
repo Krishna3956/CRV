@@ -317,6 +317,44 @@ jobs:
           done
           echo "Timed out waiting for deployment operation $TRACKMCP_DEPLOYMENT_OPERATION_ID to succeed and service to become RUNNING."; exit 1
 
+      - name: Wait for the service to serve pages
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          SERVICE_HOST=$(timeout 30s aws apprunner describe-service \
+            --service-arn "$SERVICE_ARN" --region "$AWS_REGION" \
+            --query 'Service.ServiceUrl' --output text)
+          if [[ "$SERVICE_HOST" == "None" || ! "$SERVICE_HOST" =~ ^[a-z0-9][a-z0-9.-]*\.awsapprunner\.com$ ]]; then
+            echo "::error::App Runner did not return a valid service hostname."
+            exit 1
+          fi
+          # App Runner reports the deployment SUCCEEDED and the service RUNNING
+          # before the new instance can render a page. On 25 Dec every rollout
+          # answered 502 and 503 for about forty seconds after that point, which
+          # turned live releases into red deploys and hid the fact that the
+          # release was fine. /api/health is a static route and returns 200
+          # throughout, so it cannot tell us whether the app can render: probe a
+          # real page, with a cache-busting query so an edge copy cannot answer.
+          deadline=$((SECONDS + 300))
+          streak=0
+          while (( SECONDS < deadline )); do
+            CODE=$(curl --silent --show-error --max-time 20 --output /dev/null \
+              --write-out '%{http_code}' "https://${SERVICE_HOST}/repository?readiness=${SECONDS}" || true)
+            echo "  readiness /repository -> $CODE (consecutive 200s: $streak)"
+            if [[ "$CODE" == "200" ]]; then
+              streak=$((streak + 1))
+            else
+              streak=0
+            fi
+            if (( streak >= 3 )); then
+              echo "The service is serving pages."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The service did not serve /repository within five minutes of the deployment reporting success."
+          exit 1
+
       - name: Run read-only production smoke
         working-directory: trackmcp-nextjs
         run: |
