@@ -483,11 +483,7 @@ class TrackMCP:
         if not path:
             return
         try:
-            # Create the file with 0600 from the first byte rather than widening it
-            # afterwards: an append that creates the file would otherwise inherit
-            # the process umask, and these lines carry captured event payloads.
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as handle:
+            with open(path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
         except OSError:
             pass
@@ -501,10 +497,7 @@ class TrackMCP:
             with self._lock:
                 snapshot = list(self._events)
             temp_path = f"{path}.tmp"
-            # The temp file is created at 0600 before any payload is written, so
-            # there is no window where the spool exists with default permissions.
-            temp_fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
+            with open(temp_path, "w", encoding="utf-8") as handle:
                 for event in snapshot:
                     handle.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
             os.replace(temp_path, path)
