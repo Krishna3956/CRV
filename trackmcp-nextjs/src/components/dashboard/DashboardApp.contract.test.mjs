@@ -756,7 +756,11 @@ test("Overview exposes Founder OS outcome and evidence-quality states", () => {
   assert.match(source, /event-weighted, not unique people/);
   assert.match(source, /aria-label="Data trust"/);
   assert.match(source, /title="Outcome evidence"/);
-  assert.match(source, /TrackMCP counts only outcomes your server explicitly reported/);
+  // The panel now names the per-event denominator and leads with the explicit
+  // outcomes the server reported, so the pinned copy moved with the label.
+  assert.match(source, /per-event classification over/);
+  assert.match(source, /Explicit outcomes reported by your server/);
+  assert.match(source, /never counted as success/);
   assert.doesNotMatch(source, /Semantic facts are separated from activity/);
   for (const label of ["Completed", "Failed", "Pending", "Unknown", "Not observable", "Observed", "Inferred", "Insufficient data", "Conflicting"]) {
     assert.match(source, new RegExp(label));
