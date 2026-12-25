@@ -262,6 +262,19 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   if (error && isMissingAccountIdentityVersionColumn(error)) ({ data, error } = await readEvents(eventSelect.replace(", account_identity_version", "")));
   if (error) return NextResponse.json({ error: "Could not load analytics." }, { status: 500 });
 
+  // Snapshot rows are service-written and explicitly workspace-scoped by the
+  // additive catalog migration. If an operator has not applied that migration
+  // yet, preserve the current analytics response and expose a truthful status
+  // instead of turning the whole dashboard into a 500.
+  const catalogBeforeParam = url.searchParams.get("catalog_before");
+  const catalogBefore = decodeCatalogCursor(catalogBeforeParam, workspaceId);
+  const catalogQuery = supabase.from("trackmcp_catalog_versions")
+    .select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,previous_snapshot_id,complete,truncated,diff,discovered_at")
+    .eq("workspace_id", workspaceId).gte("discovered_at", since).order("discovered_at", { ascending: false });
+  if (catalogBefore) catalogQuery.lt("discovered_at", catalogBefore);
+  if (until) catalogQuery.lt("discovered_at", until);
+  const catalogVersionsResult = await catalogQuery.limit(101);
+
   // The first Founder OS slice needs a lifetime-first-seen signal to
   // distinguish new from returning accounts. Keep this side query narrow:
   // it contains no payloads and no identifiers other than the already hashed
@@ -825,18 +838,6 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     }
   }
 
-  // Snapshot rows are service-written and explicitly workspace-scoped by the
-  // additive catalog migration. If an operator has not applied that migration
-  // yet, preserve the current analytics response and expose a truthful status
-  // instead of turning the whole dashboard into a 500.
-  const catalogBeforeParam = url.searchParams.get("catalog_before");
-  const catalogBefore = decodeCatalogCursor(catalogBeforeParam, workspaceId);
-  const catalogQuery = supabase.from("trackmcp_catalog_versions")
-    .select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,previous_snapshot_id,complete,truncated,diff,discovered_at")
-    .eq("workspace_id", workspaceId).gte("discovered_at", since).order("discovered_at", { ascending: false });
-  if (catalogBefore) catalogQuery.lt("discovered_at", catalogBefore);
-  if (until) catalogQuery.lt("discovered_at", until);
-  const catalogVersionsResult = await catalogQuery.limit(101);
   const currentAccountActivity = new Map<string, { count: number; days: Set<string> }>();
   for (const event of events) {
     const key = accountIdentityKey(event);
