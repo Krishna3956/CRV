@@ -17,9 +17,23 @@ test("health exposes only bounded non-secret runtime identity", async () => {
       assert.ok(body.memory[key] >= 0, `${key} must not be negative`);
     }
     assert.ok(Number.isInteger(body.uptime_s) && body.uptime_s >= 0);
-    assert.ok(body.memory.heap_limit_mb > body.memory.heap_total_mb || body.memory.heap_limit_mb > 0);
+    assert.ok(body.memory.heap_limit_mb > 0);
+    assert.ok(body.memory.external_mb >= 0);
+    assert.ok(body.memory.array_buffers_mb >= 0);
     assert.ok(body.node_options === null || typeof body.node_options === "string");
-    assert.deepEqual(Object.keys(body).sort(), ["memory", "node_options", "release_sha", "status", "uptime_s"]);
+    assert.equal(typeof body.instance, "string");
+    assert.ok(Array.isArray(body.spaces) && body.spaces.length > 0);
+    for (const space of body.spaces) {
+      assert.equal(typeof space.name, "string");
+      assert.ok(Number.isInteger(space.size_mb) && space.size_mb >= 0);
+      assert.ok(Number.isInteger(space.used_mb) && space.used_mb >= 0);
+    }
+    assert.ok(body.requests && typeof body.requests === "object");
+    assert.ok(Array.isArray(body.samples) && body.samples.length > 0 && body.samples.length <= 24);
+    for (const sample of body.samples) {
+      assert.ok(Number.isInteger(sample.uptime_s) && Number.isInteger(sample.heap_used_mb));
+    }
+    assert.deepEqual(Object.keys(body).sort(), ["instance", "memory", "node_options", "release_sha", "requests", "samples", "spaces", "status", "uptime_s"]);
   } finally {
     if (previous === undefined) delete process.env.TRACKMCP_RELEASE_SHA;
     else process.env.TRACKMCP_RELEASE_SHA = previous;
