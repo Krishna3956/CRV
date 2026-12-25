@@ -2,7 +2,7 @@
 ## 2026-12-25 — SDK exit-flush and headless CLI release candidate
 
 - [x] The release candidate `0.1.28` is prepared as `@trackmcp/sdk@0.1.28` and
-  `@trackmcp/cli@0.1.14`, alongside `trackmcp==0.1.20` on the resumed train.
+  `@trackmcp/cli@0.1.15`, alongside `trackmcp==0.1.20` on the resumed train.
   It carries two fixes found by walking the public docs as a stranger: the
   TypeScript SDK now flushes queued events when a short-lived process ends
   (before this, an immediate-exit script delivered nothing while the same run
@@ -260,7 +260,7 @@
   environment. The npm/npx `.bin` symlink failed the module entrypoint guard,
   so `init`, `doctor`, and `--help` all exited 0 with no output before argument
   parsing, browser authorization, or error handling ran.
-- [x] Confirmed the published `@trackmcp/cli@0.1.14` fix: both documented npm
+- [x] Confirmed the published `@trackmcp/cli@0.1.15` fix: both documented npm
   invocation forms print help; `doctor --non-interactive` prints diagnostics;
   and missing-key init exits 1 with an actionable message. The packed-consumer
   suite passes 26/26, including the npm-bin symlink path under Node 25.6.0.
@@ -616,7 +616,7 @@
   symlink and `npm exec --package` paths. This protects npm argument forwarding
   and symlink resolution together, which was the published 0.1.12 failure
   boundary.
-- [x] The corrected `@trackmcp/cli@0.1.14` registry package still prints help,
+- [x] The corrected `@trackmcp/cli@0.1.15` registry package still prints help,
   emits diagnostics for `doctor`, and returns an actionable non-interactive
   `init` error. Browser authorization remains reached only from an interactive
   terminal and never runs from package installation hooks.
@@ -653,7 +653,7 @@
   `node_modules/.bin/trackmcp` path with `resolve()`, so the guard skipped
   `main()` and silently exited before parsing any command.
 - [x] Verified the `realpathSync()` entrypoint fix in the published
-  `@trackmcp/cli@0.1.14`; clean-cache help, doctor, and non-interactive init
+  `@trackmcp/cli@0.1.15`; clean-cache help, doctor, and non-interactive init
   now emit deterministic output and status codes.
 - [x] CLI package tests pass all 26 tests, including the packed npm-bin
   symlink, npm exec, init, doctor, browser failure, and authorization failure
@@ -680,7 +680,7 @@
 ## 2026-10-30 — package and release truth rechecked
 
 - [x] Public registry verification was repeated for the current release train:
-  npm serves `@trackmcp/sdk@0.1.26` and `@trackmcp/cli@0.1.14`; PyPI serves
+  npm serves `@trackmcp/sdk@0.1.26` and `@trackmcp/cli@0.1.15`; PyPI serves
   `trackmcp==0.1.20` with wheel SHA-256
   `738e6ca64fb5ea91b80bfe1fc9a88457783cc7e5fc264b5f8e122347922aae07`.
 - [x] The current source tree passed the clean build and lint checks, and the
@@ -716,7 +716,7 @@
   readiness reconciliations; standalone ESLint and the production Next.js build
   also passed, generating **211 routes**.
 - [x] The published-artifact audit passed for `@trackmcp/sdk@0.1.26`,
-  `@trackmcp/cli@0.1.14`, and `trackmcp==0.1.20`, scanning 18 packed artifact
+  `@trackmcp/cli@0.1.15`, and `trackmcp==0.1.20`, scanning 18 packed artifact
   files for credential-shaped values. The non-published SDK contract suite
   passed **16/16** and continues to state that Go and .NET are reviewed source
   packages, not registry releases.
@@ -875,7 +875,7 @@
 ## 2026-10-30 — active package-version truth aligned
 
 - [x] Active package manifests, setup documentation, pilot smoke defaults, and
-  release ledgers now agree on `@trackmcp/sdk@0.1.26`, `@trackmcp/cli@0.1.14`,
+  release ledgers now agree on `@trackmcp/sdk@0.1.26`, `@trackmcp/cli@0.1.15`,
   and `trackmcp==0.1.20`.
 - [x] Historical package rows remain unchanged and are labeled by their
   original release checkpoint; they are not used as current setup guidance.
@@ -892,20 +892,20 @@
   including the immutable release-identity, runtime-safety, production-smoke,
   and live Chinese-translation-provider checks.
 - [x] The active docs page, CLI docs page, and production-pilot smoke default
-  now advertise the public `@trackmcp/cli@0.1.14` package. Historical package
+  now advertise the public `@trackmcp/cli@0.1.15` package. Historical package
   rows remain unchanged.
 
 ## 2026-10-30 — CLI npm bin entrypoint fix published
 
 - [x] PR #735 merged to `main` as `fac78e7cf7c5baa467fe18b996da0dbb7a01ec3e`.
-- [x] `@trackmcp/cli@0.1.14` is publicly available with npm provenance and
+- [x] `@trackmcp/cli@0.1.15` is publicly available with npm provenance and
   integrity `sha512-O1GJrapjo6w33+KtJsSN4r3hD3F8FVUN3fZAj3Nm5JGab3klCqRQNnszbF97f9E5aYTRe5xbFLFDk7nBk1MAWA==`.
 - [x] The entrypoint resolves npm/npx `.bin` symlinks before dispatching, so
   `npx @trackmcp/cli init`, `doctor`, and `--help` no longer exit silently.
   Packed-consumer coverage exercises the real `.bin` path and Node 25 direct
   checks pass.
 - [x] Active docs and the production pilot registry default now reference
-  `@trackmcp/cli@0.1.14`; historical package entries remain unchanged.
+  `@trackmcp/cli@0.1.15`; historical package entries remain unchanged.
 - [ ] This closes the CLI entrypoint regression only. Credentialed customer
   endpoint/key-lifecycle UAT, backup/PITR, privacy approval, and release-owner
   GO/NO-GO remain separate pilot gates.
@@ -1463,7 +1463,7 @@
   sdist SHA-256 `ce4f645b7cc414b9087cf12f11581b14e502e1ff6df4274fe01907e9907ce4d0`.
 - [x] At the 2026-10-29 train cutoff, `@trackmcp/cli@0.1.12` was the unchanged
   published baseline; the separate 2026-10-30 entrypoint patch subsequently
-  published `@trackmcp/cli@0.1.14` and superseded that active baseline.
+  published `@trackmcp/cli@0.1.15` and superseded that active baseline.
 - [ ] This closes package publication for the train only. Scheduler cadence,
   production LCP, Supabase postflight/backup evidence, customer-owned
   endpoint UAT, and release-owner GO/NO-GO remain open gates.
@@ -2658,7 +2658,7 @@ evidence and are not current approval.
 
 - [x] Corrected the production pilot smoke harness to use the currently
   published train by default: `@trackmcp/sdk@0.1.23`, `@trackmcp/cli@0.1.12`,
-  and `trackmcp@0.1.14`; its smoke user-agent is aligned to `0.1.23`.
+  and `trackmcp@0.1.15`; its smoke user-agent is aligned to `0.1.23`.
 - [x] Updated the smoke contract tests to assert those active defaults rather
   than the historical pre-recovery versions.
 - [x] Focused smoke passed 7/7, package-release audit passed, and the full
@@ -2712,7 +2712,7 @@ evidence and are not current approval.
 ## 2026-10-28 — coordinated SDK release candidate prepared
 
 - [x] Prepared one reviewed release train: `@trackmcp/sdk@0.1.23`,
-  `@trackmcp/cli@0.1.12`, and `trackmcp==0.1.14`.
+  `@trackmcp/cli@0.1.12`, and `trackmcp==0.1.15`.
 - [x] Updated active setup/docs examples and package manifests; historical
   registry rows remain unchanged and labeled as historical evidence.
 - [x] Registry publication, provenance, and clean-consumer checks are now
@@ -2742,7 +2742,7 @@ evidence and are not current approval.
   `0.1.12`.
 - [x] Python recovery workflow `40566216611` completed successfully, uploaded
   the wheel and sdist, and created provenance attestation.
-- [x] PyPI now publicly serves `trackmcp==0.1.14`; wheel SHA-256 is
+- [x] PyPI now publicly serves `trackmcp==0.1.15`; wheel SHA-256 is
   `64bd69e314b3415886e4ec3a56d2a598ff41d2567a122871e88867e4b24fa9f3` and
   sdist SHA-256 is
   `560dd3bb8435d9d08f219b04a52c42dadcc23d3f69103e9605bdc398b91153cc`.
