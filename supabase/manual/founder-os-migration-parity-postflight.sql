@@ -52,7 +52,8 @@ with expected(migration_version) as (values
   ('20261030000001_catalog_transport_scope'),
   ('20261030000002_task_transition_scope'),
   ('20261030000003_catalog_entity_transport_scope'),
-  ('20261109000000_mcp_tool_listing_audits')
+  ('20261109000000_mcp_tool_listing_audits'),
+  ('20261225000000_analytics_history_rollup')
 ), parity as (
   select expected.migration_version,
     ledger.migration_version is not null as recorded,
@@ -93,7 +94,8 @@ with expected(migration_version) as (values
   ('20261030000001_catalog_transport_scope'),
   ('20261030000002_task_transition_scope'),
   ('20261030000003_catalog_entity_transport_scope'),
-  ('20261109000000_mcp_tool_listing_audits')
+  ('20261109000000_mcp_tool_listing_audits'),
+  ('20261225000000_analytics_history_rollup')
 ), summary as (
   select count(*)::bigint as expected_count,
     count(ledger.migration_version)::bigint as recorded_count,

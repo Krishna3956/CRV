@@ -62,7 +62,7 @@ function fixtureAdmin() {
       { user_id: "user-b", workspace_id: "workspace-b", role: "owner" },
     ],
   };
-  return { from(table) { return new FixtureQuery(tables[table] || []); }, keyA, keyB };
+  return { rpc: async () => ({ data: null, error: null }), from(table) { return new FixtureQuery(tables[table] || []); }, keyA, keyB };
 }
 
 const request = (path, key) => new Request(`https://trackmcp.test${path}`, { headers: { authorization: `Bearer ${key}` } });
