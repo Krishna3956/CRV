@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -423,6 +423,7 @@ type ExitFlushable = {
   pendingCount(): number;
   persistQueue(): number;
   clearSpool(): void;
+  syncSpool(): void;
 };
 
 const clientsWithPendingEvents = new Set<ExitFlushable>();
@@ -461,10 +462,10 @@ async function flushAndPersistAll(deadline: number): Promise<number> {
     if (client.pendingCount() > 0) spooled += client.persistQueue();
   }
   await Promise.allSettled(pending.map((client) => drainForExit(client, deadline)));
-  // Anything delivered is no longer owed to the next run.
-  for (const client of pending) {
-    if (client.pendingCount() === 0) client.clearSpool();
-  }
+  // Anything delivered is no longer owed to the next run, and anything still
+  // owed stays written down. Mirrors the queue either way, so a partial drain
+  // leaves the remainder rather than the whole backlog.
+  for (const client of pending) client.syncSpool();
   return spooled;
 }
 
@@ -868,6 +869,31 @@ export class TrackMCPClient {
     }
   }
 
+  /** Keep the spool equal to what is still owed, deleting it when nothing is.
+   * Called after every acknowledged batch so a delivered event leaves the file
+   * immediately instead of waiting for the whole queue to drain: a process that
+   * exits with one batch in flight would otherwise carry that batch into the
+   * next run forever, and each later run would re-upload a backlog the server
+   * has already accepted. */
+  syncSpool(): void {
+    const file = this.spoolFile();
+    if (!file) return;
+    const owed = [...this.inFlightEvents, ...this.queue];
+    try {
+      if (owed.length === 0) {
+        rmSync(file, { force: true });
+        return;
+      }
+      if (!existsSync(file)) return;
+      mkdirSync(dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      writeFileSync(temp, JSON.stringify(owed.slice(0, this.options.maxQueueEvents)), "utf8");
+      renameSync(temp, file);
+    } catch {
+      // Best effort: the spool must never fail the host process.
+    }
+  }
+
   /** Drop the spool once its events are delivered. */
   clearSpool(): void {
     const file = this.spoolFile();
@@ -899,9 +925,14 @@ export class TrackMCPClient {
       this.diagnosticCounts.recoveredEvents += recovered;
       if (recovered > 0) {
         console.warn(`TrackMCP recovered ${recovered} undelivered telemetry event(s) from a previous run and will deliver them.`);
+        // Keep the file until a batch is acknowledged: deleting it here would
+        // lose the backlog if this process died during the drain, which is the
+        // exact case the spool exists for. syncSpool trims it as batches land.
         void this.flush();
+        this.syncSpool();
+      } else {
+        rmSync(file, { force: true });
       }
-      rmSync(file, { force: true });
     } catch {
       // A corrupt spool is dropped rather than blocking startup or looping.
       try { rmSync(file, { force: true }); } catch { /* ignore */ }
@@ -1007,6 +1038,9 @@ export class TrackMCPClient {
         this.flushing = undefined;
         this.inFlightEvents = [];
         if (this.queue.length === 0) clientsWithPendingEvents.delete(this);
+        // An acknowledged batch leaves the spool now, not when the queue
+        // finally empties.
+        if (delivered) this.syncSpool();
         if (delivered && this.queue.length >= this.options.maxBatchSize) void this.flush();
       });
     return this.flushing;

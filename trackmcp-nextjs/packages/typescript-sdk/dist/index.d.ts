@@ -209,6 +209,7 @@ export declare class TrackMCPClient {
     private readonly intentTools;
     private timer?;
     private flushing?;
+    private inFlightEvents;
     constructor(options: TrackMCPOptions);
     private emitDiagnostic;
     capture(event: Omit<TrackMCPEvent, "event_id" | "service" | "environment" | "schema_version" | "observation_source"> & {
@@ -240,10 +241,18 @@ export declare class TrackMCPClient {
     private enqueue;
     getDiagnostics(): TrackMCPDiagnostics;
     /** Undelivered events still held in memory. */
+    pendingCount(): number;
     queueDepth(): number;
     private spoolFile;
     /** Persist the undelivered queue so the next run can deliver it. */
     persistQueue(): number;
+    /** Keep the spool equal to what is still owed, deleting it when nothing is.
+     * Called after every acknowledged batch so a delivered event leaves the file
+     * immediately instead of waiting for the whole queue to drain: a process that
+     * exits with one batch in flight would otherwise carry that batch into the
+     * next run forever, and each later run would re-upload a backlog the server
+     * has already accepted. */
+    syncSpool(): void;
     /** Drop the spool once its events are delivered. */
     clearSpool(): void;
     /** Deliver what a previous run could not. */

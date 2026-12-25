@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_MAX_BATCH_SIZE, DEFAULT_MAX_PAYLOAD_BYTES, DEFAULT_MAX_PAYLOAD_DEPTH, DEFAULT_MAX_PAYLOAD_KEYS, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_EVENTS, DEFAULT_MAX_STRING_LENGTH, payloadByteLength, sanitizePayload, } from "./privacy.js";
@@ -231,9 +231,9 @@ function sleepFor(ms) {
    flush() call sends one batch and stops; during an outage it requeues and
    returns, so a one-shot flush on exit loses everything after the first batch. */
 async function drainForExit(client, deadline) {
-    while (client.queueDepth() > 0 && Date.now() < deadline) {
+    while (client.pendingCount() > 0 && Date.now() < deadline) {
         await Promise.race([client.flush(), sleepFor(Math.max(0, deadline - Date.now()))]);
-        if (client.queueDepth() > 0 && Date.now() < deadline)
+        if (client.pendingCount() > 0 && Date.now() < deadline)
             await sleepFor(Math.min(EXIT_FLUSH_RETRY_MS, Math.max(0, deadline - Date.now())));
     }
 }
@@ -248,15 +248,17 @@ async function flushAndPersistAll(deadline) {
     // next run delivers it instead of losing it.
     let spooled = 0;
     for (const client of pending) {
-        if (client.queueDepth() > 0)
+        // Persist even when the queue looks empty: a batch already in flight has
+        // left the queue, and that is exactly the batch an outage strands.
+        if (client.pendingCount() > 0)
             spooled += client.persistQueue();
     }
     await Promise.allSettled(pending.map((client) => drainForExit(client, deadline)));
-    // Anything delivered is no longer owed to the next run.
-    for (const client of pending) {
-        if (client.queueDepth() === 0)
-            client.clearSpool();
-    }
+    // Anything delivered is no longer owed to the next run, and anything still
+    // owed stays written down. Mirrors the queue either way, so a partial drain
+    // leaves the remainder rather than the whole backlog.
+    for (const client of pending)
+        client.syncSpool();
     return spooled;
 }
 function markPendingExit(client) {
@@ -297,6 +299,9 @@ export class TrackMCPClient {
     intentTools = new Set();
     timer;
     flushing;
+    /* The batch currently handed to a request. It has left the queue but is not
+       delivered, so it is still owed to the next run if this process exits now. */
+    inFlightEvents = [];
     constructor(options) {
         const apiKey = typeof options.apiKey === "string" && options.apiKey.trim() ? options.apiKey.trim() : undefined;
         if (!apiKey && options.strict)
@@ -631,6 +636,9 @@ export class TrackMCPClient {
         return { ...this.diagnosticCounts, queuedEvents: this.queue.length, queuedBytes: this.queueBytes };
     }
     /** Undelivered events still held in memory. */
+    pendingCount() {
+        return this.inFlightEvents.length + this.queue.length;
+    }
     queueDepth() {
         return this.queue.length;
     }
@@ -652,9 +660,10 @@ export class TrackMCPClient {
     /** Persist the undelivered queue so the next run can deliver it. */
     persistQueue() {
         const file = this.spoolFile();
-        if (!file || this.queue.length === 0)
+        const owed = [...this.inFlightEvents, ...this.queue];
+        if (!file || owed.length === 0)
             return 0;
-        const events = this.queue.slice(0, this.options.maxQueueEvents);
+        const events = owed.slice(0, this.options.maxQueueEvents);
         try {
             mkdirSync(dirname(file), { recursive: true });
             const temp = `${file}.${process.pid}.tmp`;
@@ -667,6 +676,33 @@ export class TrackMCPClient {
         catch {
             // Persistence is best effort: it must never block or fail the host process.
             return 0;
+        }
+    }
+    /** Keep the spool equal to what is still owed, deleting it when nothing is.
+     * Called after every acknowledged batch so a delivered event leaves the file
+     * immediately instead of waiting for the whole queue to drain: a process that
+     * exits with one batch in flight would otherwise carry that batch into the
+     * next run forever, and each later run would re-upload a backlog the server
+     * has already accepted. */
+    syncSpool() {
+        const file = this.spoolFile();
+        if (!file)
+            return;
+        const owed = [...this.inFlightEvents, ...this.queue];
+        try {
+            if (owed.length === 0) {
+                rmSync(file, { force: true });
+                return;
+            }
+            if (!existsSync(file))
+                return;
+            mkdirSync(dirname(file), { recursive: true });
+            const temp = `${file}.${process.pid}.tmp`;
+            writeFileSync(temp, JSON.stringify(owed.slice(0, this.options.maxQueueEvents)), "utf8");
+            renameSync(temp, file);
+        }
+        catch {
+            // Best effort: the spool must never fail the host process.
         }
     }
     /** Drop the spool once its events are delivered. */
@@ -704,9 +740,15 @@ export class TrackMCPClient {
             this.diagnosticCounts.recoveredEvents += recovered;
             if (recovered > 0) {
                 console.warn(`TrackMCP recovered ${recovered} undelivered telemetry event(s) from a previous run and will deliver them.`);
+                // Keep the file until a batch is acknowledged: deleting it here would
+                // lose the backlog if this process died during the drain, which is the
+                // exact case the spool exists for. syncSpool trims it as batches land.
                 void this.flush();
+                this.syncSpool();
             }
-            rmSync(file, { force: true });
+            else {
+                rmSync(file, { force: true });
+            }
         }
         catch {
             // A corrupt spool is dropped rather than blocking startup or looping.
@@ -775,6 +817,7 @@ export class TrackMCPClient {
         if (this.options.disabled || this.flushing || this.queue.length === 0)
             return this.flushing || Promise.resolve();
         const events = this.queue.splice(0, this.options.maxBatchSize);
+        this.inFlightEvents = events;
         this.queueBytes = Math.max(0, this.queueBytes - events.reduce((total, event) => total + payloadByteLength(event), 0));
         let delivered = false;
         this.flushing = fetch(this.options.endpoint, {
@@ -794,21 +837,32 @@ export class TrackMCPClient {
             const kind = await responseErrorKind(response);
             const retrying = shouldRetry(kind);
             this.emitDiagnostic({ kind, status: response.status, retrying });
-            if (retrying)
+            // Hand the batch back to the queue before it can be counted twice: it is
+            // owed once, either in flight or queued, never both, or the spool would
+            // carry duplicates.
+            if (retrying) {
+                this.inFlightEvents = [];
                 for (const event of events)
                     this.enqueue(event);
+            }
         })
             .catch((error) => {
             const kind = error && typeof error === "object" && "name" in error && error.name === "AbortError" ? "aborted" : "network_error";
             this.emitDiagnostic({ kind, retrying: true });
             // Analytics must never affect the user's MCP server. Requeue within the same bounds.
+            this.inFlightEvents = [];
             for (const event of events)
                 this.enqueue(event);
         })
             .finally(() => {
             this.flushing = undefined;
+            this.inFlightEvents = [];
             if (this.queue.length === 0)
                 clientsWithPendingEvents.delete(this);
+            // An acknowledged batch leaves the spool now, not when the queue
+            // finally empties.
+            if (delivered)
+                this.syncSpool();
             if (delivered && this.queue.length >= this.options.maxBatchSize)
                 void this.flush();
         });
