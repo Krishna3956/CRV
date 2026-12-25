@@ -14,8 +14,8 @@ export default function GoDocsPage() {
     <DocLead>The Go package provides transport-neutral, fail-open telemetry primitives for MCP servers. Capture at the server or transport boundary and flush during graceful shutdown.</DocLead>
     <DocsNextSteps nativeHref="/docs/reference" />
     <DocSection title="Install">
-      <Para>The Go SDK is currently a reviewed source package in this repository; it is not advertised as a separately published registry release yet. Add the package from your pinned repository checkout and keep <Inline>TRACKMCP_KEY</Inline> in your process environment.</Para>
-      <Code>{`// From your pinned TrackMCP checkout:\ngo mod edit -replace github.com/trackmcp/trackmcp-go=../../trackmcp-nextjs/packages/go-sdk\ngo mod tidy`}</Code>
+      <Para>The Go SDK is currently a reviewed source package in this repository; it is not advertised as a separately published registry release yet. Fetch the package, then point your module at it and keep <Inline>TRACKMCP_KEY</Inline> in your process environment.</Para>
+      <Code>{`# 1. Fetch the source package (no registry release yet):\ngit clone --filter=blob:none --no-checkout https://github.com/Krishna3956/CRV.git "$HOME/trackmcp-src"\ncd "$HOME/trackmcp-src" && git sparse-checkout set trackmcp-nextjs/packages/go-sdk && git checkout\n\n# 2. From your own server module, point the module at that checkout:\ngo mod edit -replace github.com/trackmcp/trackmcp-go="$HOME/trackmcp-src/trackmcp-nextjs/packages/go-sdk"\n\n# 3. After you add the import shown in the next section:\ngo mod tidy`}</Code>
     </DocSection>
     <DocSection title="Capture and flush">
       <Code>{`client := trackmcp.New(trackmcp.Options{
