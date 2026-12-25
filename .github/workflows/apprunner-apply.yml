@@ -1,80 +1,72 @@
 name: Apply App Runner runtime setting
-
 on:
-  workflow_dispatch:
-    inputs:
-      apply:
-        description: "Type APPLY to change the service; anything else only prints the diff"
-        required: true
-        default: "dry-run"
-      max_old_space_mb:
-        description: "Node heap ceiling in MB (NODE_OPTIONS=--max-old-space-size)"
-        required: false
-        default: "3072"
-      health_path:
-        description: "Health check path"
-        required: false
-        default: "/docs/protocol"
-
+ workflow_dispatch:
+ inputs:
+ apply:
+ description: "Type APPLY to change the service; anything else only prints the diff"
+ required: true
+ default: "dry-run"
+ max_old_space_mb:
+ description: "Node heap ceiling in MB (NODE_OPTIONS=--max-old-space-size)"
+ required: false
+ default: "3072"
+ health_path:
+ description: "Health check path"
+ required: false
+ default: "/docs/protocol"
 permissions:
-  id-token: write
-  contents: read
-
+ id-token: write
+ contents: read
 env:
-  AWS_REGION: ap-south-1
-  SERVICE_ARN: arn:aws:apprunner:ap-south-1:872575360367:service/trackmcp-web/5d38155bd23141cabb4546b29a4075c7
-
+ AWS_REGION: ap-south-1
+ SERVICE_ARN: arn:aws:apprunner:ap-south-1:872575360367:service/trackmcp-web/5d38155bd23141cabb4546b29a4075c7
 jobs:
-  apply:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::872575360367:role/GitHubActionsDeployRole
-          aws-region: ap-south-1
-      - name: Build the updated service input
-        run: |
-          set -euo pipefail
-          aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1             --query 'Service' --output json > current.json
-
-          heap="${{ inputs.max_old_space_mb }}"
-          path="${{ inputs.health_path }}"
-
-          # Runtime environment variables live inside ImageRepository.ImageConfiguration
-          # for an image-based service, and the health check is its own top-level
-          # parameter. Both were rejected inside SourceConfiguration, which only
-          # accepts CodeRepository, ImageRepository, AutoDeploymentsEnabled and
-          # AuthenticationConfiguration.
-          jq --arg heap "$heap" '
-            {ImageRepository: (.SourceConfiguration.ImageRepository
-                | .ImageConfiguration.RuntimeEnvironmentVariables =
-                    ((.ImageConfiguration.RuntimeEnvironmentVariables // {}) + {NODE_OPTIONS: ("--max-old-space-size=" + $heap)})),
-             AutoDeploymentsEnabled: .SourceConfiguration.AutoDeploymentsEnabled,
-             AuthenticationConfiguration: .SourceConfiguration.AuthenticationConfiguration}
-          ' current.json > source.json
-
-          jq --arg path "$path" '
-            {Protocol: "HTTP", Path: $path, Interval: 10, Timeout: 5,
-             HealthyThreshold: 1, UnhealthyThreshold: 5}
-          ' current.json > health.json
-
-          echo "--- current env ---"
-          jq '.SourceConfiguration.ImageRepository.ImageConfiguration' current.json
-          echo "--- next source ---"
-          jq '{image: .ImageRepository.ImageIdentifier, type: .ImageRepository.ImageRepositoryType, config: .ImageRepository.ImageConfiguration, auto: .AutoDeploymentsEnabled}' source.json
-          echo "--- next health ---"
-          cat health.json
-      - name: Apply
-        if: inputs.apply == 'APPLY'
-        run: |
-          set -euo pipefail
-          op=$(aws apprunner update-service --service-arn "$SERVICE_ARN" --region ap-south-1             --source-configuration file://source.json             --health-check-configuration file://health.json             --query 'ServiceUpdate.OperationId' --output text)
-          echo "operation=$op"
-          for i in $(seq 1 40); do
-            status=$(aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1 --query 'Service.Status' --output text)
-            echo "$(date -u +%FT%TZ) status=$status"
-            [ "$status" = "RUNNING" ] && break
-            sleep 15
-          done
-          aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1             --query 'Service.{Status:Status,Instance:InstanceConfiguration,HealthCheck:HealthCheckConfiguration,Env:SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables}' --output json
-YML
+ apply:
+ runs-on: ubuntu-latest
+ steps:
+ - uses: aws-actions/configure-aws-credentials@v4
+ with:
+ role-to-assume: arn:aws:iam::872575360367:role/GitHubActionsDeployRole
+ aws-region: ap-south-1
+ - name: Build the updated service input
+ run: |
+ set -euo pipefail
+ aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1 --query 'Service' --output json > current.json
+ heap="${{ inputs.max_old_space_mb }}"
+ path="${{ inputs.health_path }}"
+ # Runtime environment variables live inside ImageRepository.ImageConfiguration
+ # for an image-based service, and the health check is its own top-level
+ # parameter. Both were rejected inside SourceConfiguration, which only
+ # accepts CodeRepository, ImageRepository, AutoDeploymentsEnabled and
+ # AuthenticationConfiguration.
+ jq --arg heap "$heap" '
+ {ImageRepository: (.SourceConfiguration.ImageRepository
+ | .ImageConfiguration.RuntimeEnvironmentVariables =
+ ((.ImageConfiguration.RuntimeEnvironmentVariables // {}) + {NODE_OPTIONS: ("--max-old-space-size=" + $heap)})),
+ AutoDeploymentsEnabled: .SourceConfiguration.AutoDeploymentsEnabled,
+ AuthenticationConfiguration: .SourceConfiguration.AuthenticationConfiguration}
+ ' current.json > source.json
+ jq --arg path "$path" '
+ {Protocol: "HTTP", Path: $path, Interval: 10, Timeout: 5,
+ HealthyThreshold: 1, UnhealthyThreshold: 5}
+ ' current.json > health.json
+ echo "--- current env ---"
+ jq '.SourceConfiguration.ImageRepository.ImageConfiguration' current.json
+ echo "--- next source ---"
+ jq '{image: .ImageRepository.ImageIdentifier, type: .ImageRepository.ImageRepositoryType, config: .ImageRepository.ImageConfiguration, auto: .AutoDeploymentsEnabled}' source.json
+ echo "--- next health ---"
+ cat health.json
+ - name: Apply
+ if: inputs.apply == 'APPLY'
+ run: |
+ set -euo pipefail
+ op=$(aws apprunner update-service --service-arn "$SERVICE_ARN" --region ap-south-1 --source-configuration file://source.json --health-check-configuration file://health.json --query 'ServiceUpdate.OperationId' --output text)
+ echo "operation=$op"
+ for i in $(seq 1 40); do
+ status=$(aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1 --query 'Service.Status' --output text)
+ echo "$(date -u +%FT%TZ) status=$status"
+ [ "$status" = "RUNNING" ] && break
+ sleep 15
+ done
+ aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1 --query 'Service.{Status:Status,Instance:InstanceConfiguration,HealthCheck:HealthCheckConfiguration,Env:SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables}' --output json
+# ci: retrigger after flaky test:package-consumers
