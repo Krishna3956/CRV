@@ -3,26 +3,24 @@
 Status: active autonomous audit, started 2026-10-21.
 ## 2026-12-25 — SDK exit-flush and headless CLI release candidate
 
-- [x] npm now serves published `0.1.27` as `@trackmcp/sdk@0.1.27`. It carries the TypeScript
-  exit-flush fix: a short-lived process now delivers its queued events, where
-  an immediate-exit script previously delivered nothing while the same run with
-  an eight-second wait delivered everything.
-  It carries two fixes found by walking the public docs as a stranger: the
-  TypeScript SDK now flushes queued events when a short-lived process ends
-  (before this, an immediate-exit script delivered nothing while the same run
-  with an eight-second wait delivered everything), and `init --no-browser`
-  starts the device authorization on a headless box instead of refusing for
-  want of a TTY.
-- [ ] Held back, not published: `@trackmcp/cli@0.1.15` (the headless
-  `init --no-browser` fix) and the `trackmcp==0.1.21` train-alignment version.
-  The publication run published the TypeScript SDK, then its own verification
-  step reported "registry propagation pending" twelve times over three minutes
-  and aborted the train, although npm served 0.1.27 minutes later. The CLI
-  manifest and the public version claims are reverted to the published
-  `0.1.14` and `0.1.20` until the gate is fixed and the train is resumed.
-- [ ] Next: widen the registry verification window and let a partially
-  published train resume when the existing artifact matches the local build by
-  hash, then re-run `package=all` for the CLI and Python legs.
+- [x] npm serves the published `0.1.27` as `@trackmcp/sdk@0.1.27`, and it is a
+  partial fix: it flushes on natural exit only, it does not handle SIGTERM or
+  SIGINT, and a queue that is requeued during an ingest outage still dies with
+  the process. It stays on npm as superseded rather than deprecated.
+- [ ] The release candidate `0.1.28` is prepared as `@trackmcp/sdk@0.1.28`: a
+  bounded drain on SIGTERM and SIGINT before exit, and a queue that survives the
+  exit, persisted and delivered by the next run, so an outage longer than the
+  process no longer loses events silently. The same train carries
+  `@trackmcp/cli@0.1.15` (headless `init --no-browser`), and the release candidate `0.1.21`
+  as `trackmcp==0.1.21` (version alignment only).
+- [x] The publication gate no longer aborts a partly published train: preflight
+  reports instead of failing, an existing version is treated as satisfied only
+  when its published integrity matches the local build, and every skip is logged
+  with the hash it compared.
+- [x] Resources and prompts are counted once per call: the read model joins the
+  request and response halves on the request id within the session, and a
+  successful server response is the terminal state of a read, so nine reads read
+  as nine complete reads instead of eighteen unknown ones.
 
 
 ## 2026-10-30 — capability-aware protocol pair analytics implemented
