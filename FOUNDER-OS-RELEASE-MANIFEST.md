@@ -34,7 +34,7 @@ surface remains `docs/FOUNDER-OS-100-CUSTOMER-PILOT-EXTERNAL-GATES.md`.
 | Scheduler source/deployment | source `20702c9`; CI `40628036758`; deploy `40628036770` | Independent AWS refresh scheduler; schedule enablement `40628646879` |
 | Scheduler smoke/health | smoke `40628409832`; health `40629348992` | Authenticated smoke returned status 200 with DLQ depth 0; health reports 3/3 AWS worker samples, 6/6 invocations, and 4/4 EMF successes within budget |
 | Applied refresh migration | `20261028000001_coalesce_refresh_jobs` | Additive coalescing migration and read-only postflight are recorded in the readiness ledger; no destructive schema operation is implied |
-| Published package versions | `@trackmcp/sdk@0.1.27`; `@trackmcp/cli@0.1.15`; `trackmcp==0.1.20` | Public npm/PyPI registry checks and clean-consumer evidence are recorded in `docs/FOUNDER-OS-PACKAGE-RELEASE-READINESS.md`; activation and customer UAT remain separately gated |
+| Published package versions | `@trackmcp/sdk@0.1.27`; `@trackmcp/cli@0.1.15`; `trackmcp==0.1.21` | Public npm/PyPI registry checks and clean-consumer evidence are recorded in `docs/FOUNDER-OS-PACKAGE-RELEASE-READINESS.md`; activation and customer UAT remain separately gated |
 | Verification | local release gate `154` suites; production build generates `211` routes; main CI `40988182750`; authenticated smoke `40989051472` | Local release gate, lint, and build pass; hosted CI and the 37-check authenticated read-only smoke are the authoritative hosted evidence |
 
 The release remains **HOLD** for backup/PITR ownership, privacy acceptance,
@@ -54,7 +54,7 @@ manifest must not be read as customer-readiness approval.
 - Deployment-template wiring for `TRACKMCP_ENABLE_FACT_WRITES`.
 - Publication workflow preflight for npm provenance and PyPI artifact checks;
   the current immutable packages are published (`@trackmcp/sdk@0.1.27`,
-  `@trackmcp/cli@0.1.15`, `trackmcp==0.1.20`). Historical package versions
+  `@trackmcp/cli@0.1.15`, `trackmcp==0.1.21`). Historical package versions
   remain in the release records as immutable evidence only.
 - Architecture, retention, metric, standards, and lifecycle documentation.
 - Supabase migrations and read-only postflight SQL (application reported by
