@@ -259,7 +259,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   // resolver key. If the bounded scan is capped, the response explicitly
   // marks the classification as insufficient rather than inventing a trend.
   const historyLimit = 100_000;
-  const historySelect = "event_id, account_key, account_identity_source, account_identity_version, started_at, event_type, mcp_method, tool_name, is_error, success, result_type, duration_ms, interaction_id, request_state_hash, retry_number, retry_of_event_id, service, environment, server_id, transport";
+  const historySelect = "event_id, account_key, account_identity_source, account_identity_version, started_at, event_type, mcp_method, tool_name, is_error, success, result_type, duration_ms, interaction_id, request_state_hash, retry_number, retry_of_event_id, service, environment, server_id, transport, direction, request_id, session_id";
   const readHistory = async (select: string) => supabase.from("trackmcp_events")
     .select(select)
     .eq("workspace_id", workspaceId)
@@ -268,7 +268,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     .limit(historyLimit);
   let historyResult = await readHistory(historySelect);
   if (historyResult.error && isMissingAccountIdentityVersionColumn(historyResult.error)) historyResult = await readHistory(historySelect.replace(", account_identity_version", ""));
-  const historyRows = historyResult.error ? [] : ((historyResult.data || []) as Array<{ event_id?: unknown; account_key?: unknown; account_identity_source?: unknown; account_identity_version?: unknown; started_at?: unknown; event_type?: unknown; mcp_method?: unknown; tool_name?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; duration_ms?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown }>);
+  const historyRows = historyResult.error ? [] : ((historyResult.data || []) as Array<{ event_id?: unknown; account_key?: unknown; account_identity_source?: unknown; account_identity_version?: unknown; started_at?: unknown; event_type?: unknown; mcp_method?: unknown; tool_name?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; duration_ms?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown; direction?: unknown; request_id?: unknown; session_id?: unknown }>);
   const historyCapped = historyRows.length >= historyLimit;
 
   // Snapshot rows are service-written and explicitly workspace-scoped by the
@@ -929,7 +929,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   // excluding it from this product-use read model.
   const resourceReadEvents = resourceEvents.filter((event) => event.mcp_method === "resources/read");
   const promptCallEvents = promptEvents.filter((event) => event.mcp_method === "prompts/get");
-  type SurfaceEvent = { event_id?: unknown; mcp_method?: unknown; started_at?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown };
+  type SurfaceEvent = { event_id?: unknown; mcp_method?: unknown; started_at?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown; direction?: unknown; request_id?: unknown; session_id?: unknown };
   type SurfaceOutcome = "complete" | "stalled" | "errored" | "unknown";
   type SurfaceSummary = { interactions: number; observations: number; complete: number; stalled: number; errored: number; unknown: number; linked_retry_count: number; by_method: Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }> };
   const surfaceOutcome = (event: SurfaceEvent): SurfaceOutcome => {
@@ -939,6 +939,11 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     if (event.is_error === true || event.success === false) return "errored";
     if (event.result_type === "input_required") return "stalled";
     if (event.result_type === "complete") return "complete";
+    // A read surface is answered by the server response that carried the
+    // content. Servers and clients that never classify result_type still
+    // delivered the read, so its successful server_to_client half is terminal
+    // rather than unknown; the request half is never terminal on its own.
+    if (event.direction === "server_to_client" && (event.mcp_method === "resources/read" || event.mcp_method === "prompts/get")) return "complete";
     return "unknown";
   };
   const surfaceSummary = (items: SurfaceEvent[]): SurfaceSummary => {
@@ -960,11 +965,22 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
         typeof event.server_id === "string" && event.server_id ? event.server_id : "unknown",
         typeof event.transport === "string" && event.transport ? event.transport : "unknown",
       ]);
+      // One call is one interaction. The client records the request and the
+      // response as two events; when the pair carries no interaction handle
+      // (stdio, and every client before explicit linkage) the request id plus
+      // the session is the join the linker would have written, so a single
+      // resource read or prompt get moves the count by one, not two. Request
+      // ids are client-chosen, so the session scopes them; without both, the
+      // event stays on its own rather than being merged by guesswork.
+      const requestId = typeof event.request_id === "string" && event.request_id ? event.request_id : null;
+      const sessionId = typeof event.session_id === "string" && event.session_id ? event.session_id : null;
       const key = interactionId
         ? `${scope}|interaction:${interactionId}`
-        : requestState
-          ? `${scope}|request:${requestState}`
-          : `event:${eventId}`;
+        : requestId
+          ? `${scope}|session:${sessionId ?? "unknown"}|request:${requestId}`
+          : requestState
+            ? `${scope}|request:${requestState}`
+            : `event:${eventId}`;
       const current = interactions.get(key);
       const method = typeof event.mcp_method === "string" && event.mcp_method ? event.mcp_method : "safe method unavailable";
       if (current) {
