@@ -39,9 +39,12 @@ test("the confirmation screen offers the submitter a way out", async () => {
   assert.match(client, /withdrawal_token/);
 });
 
-test("the email field no longer promises mail the app cannot send", async () => {
+test("the email field says what the form does and nothing about email", async () => {
   const client = await readFile(clientPath, "utf8");
+  // Neither promise nor denial: whether a submitter gets mail depends on
+  // pipelines outside this app, so the field claims nothing either way.
   assert.doesNotMatch(client, /We(?:&apos;|')ll send you updates and confirmation/);
-  assert.match(client, /no confirmation email/i);
-  assert.match(client, /goes live the moment you submit/);
+  assert.doesNotMatch(client, /confirmation email/i);
+  assert.doesNotMatch(client, /we(?:&apos;|')ll email you/i);
+  assert.match(client, /Only used to reach you about this listing\. Your listing goes live the moment you submit\./);
 });

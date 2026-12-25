@@ -338,7 +338,7 @@ export function SubmitClient() {
                   className="w-full rounded-lg border border-line-strong bg-white px-3.5 py-3 text-[14.5px] text-ink outline-none transition-colors placeholder:text-faint focus:border-brand focus:ring-2 focus:ring-brand/20"
                 />
                 <p className="mt-1.5 text-[12px] text-faint">
-                  Only used to reach you about this listing. There is no confirmation email: your listing goes live the moment you submit.
+                  Only used to reach you about this listing. Your listing goes live the moment you submit.
                 </p>
               </div>
 
