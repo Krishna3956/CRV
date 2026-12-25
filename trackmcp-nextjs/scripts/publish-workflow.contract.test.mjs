@@ -44,13 +44,25 @@ test("npm publication requires provenance and package preflight tests", () => {
   assert.match(workflow, /npm test/);
   assert.match(workflow, /npm run test:packed-consumer/);
   assert.match(workflow, /npm audit --audit-level=high/);
-  assert.match(workflow, /npm view "@trackmcp\/sdk@\$\{PACKAGE_VERSION\}" version/);
-  assert.match(workflow, /npm view "@trackmcp\/cli@\$\{PACKAGE_VERSION\}" version/);
+  // A train that half-published can only be finished by resuming it, so an
+  // existing version is no longer an unconditional failure. It is skipped only
+  // when the published artifact matches what this run would publish; the hash
+  // comparison is what keeps that honest, and a mismatch stays a hard stop.
+  assert.match(workflow, /npm view "@trackmcp\/sdk@\$\{PACKAGE_VERSION\}" --json/);
+  assert.match(workflow, /npm view "@trackmcp\/cli@\$\{PACKAGE_VERSION\}" --json/);
+  assert.match(workflow, /openssl dgst -sha512/);
+  assert.match(workflow, /dist\.integrity/);
+  assert.match(workflow, /Skipping @trackmcp\/sdk@\$\{PACKAGE_VERSION\}: already published with identical integrity/);
+  assert.match(workflow, /Skipping @trackmcp\/cli@\$\{PACKAGE_VERSION\}: already published with identical integrity/);
+  assert.match(workflow, /Refusing to overwrite a different artifact/);
   assert.match(workflow, /npm publish --provenance --access public/);
   assert.match(workflow, /Verify TypeScript SDK registry publication/);
-  assert.match(workflow, /npm view "@trackmcp\/sdk@\$\{PACKAGE_VERSION\}" --json/);
   assert.match(workflow, /sha512-\[A-Za-z0-9\+\/=/);
   assert.match(workflow, /registry\.npmjs\.org/);
+  // The verification reads the registry document itself, because npm view can
+  // serve a stale packument for minutes and false-negatived a real publish.
+  assert.match(workflow, /Cache-Control: no-cache/);
+  assert.match(workflow, /for attempt in \$\(seq 1 24\)/);
   assert.match(workflow, /Registry propagation pending/);
   assert.match(workflow, /confirm:[\s\S]*?RELEASE_TRAIN_APPROVED/);
   assert.match(workflow, /Require reviewed release-train confirmation/);
@@ -71,7 +83,10 @@ test("npm publication requires provenance and package preflight tests", () => {
   assert.match(workflow, /inputs\.package == 'python'[\s\S]*inputs\.package == 'typescript-python'[\s\S]*inputs\.package == 'all'/);
   assert.match(workflow, /Preflight all release-train registry versions/);
   assert.match(workflow, /if: inputs\.package == 'all' \|\| inputs\.package == 'typescript-python'/);
-  assert.match(workflow, /All release-train versions are absent from npm\/PyPI/);
+  // The preflight reports what exists and leaves the decision to each publish
+  // step, which compares artifacts before it either skips or refuses.
+  assert.match(workflow, /the publish step will compare artifacts before deciding/);
+  assert.doesNotMatch(workflow, /reconcile the release train before publishing/);
   const pythonBuildIndex = workflow.indexOf("Build Python release artifacts for the clean-runner audit");
   const auditIndex = workflow.indexOf("Audit all release artifacts before publishing");
   assert.ok(pythonBuildIndex >= 0, "the release train must build Python artifacts on a clean runner");
