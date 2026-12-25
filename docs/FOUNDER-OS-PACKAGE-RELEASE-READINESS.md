@@ -3,6 +3,14 @@
 This is a review record, not a publication action. No registry credentials are
 used here and no package is published automatically.
 
+## 2026-12-25 — current registry state
+
+| Package | Version | Evidence |
+| --- | --- | --- |
+| `@trackmcp/sdk` | `0.1.27` | npm HTTP 200; published 25 Dec with the exit-flush fix, verified from the installed package by an immediate-exit script that delivered its event |
+| `@trackmcp/cli` | `0.1.14` | npm HTTP 200; the headless `init --no-browser` fix is merged on main but held back until the train resumes |
+| `trackmcp` | `0.1.20` | PyPI HTTP 200; unchanged by this train |
+
 ## 2026-10-30 — CLI entrypoint patch published
 
 PR #735 merged as `fac78e7cf7c5baa467fe18b996da0dbb7a01ec3e`. The reviewed
