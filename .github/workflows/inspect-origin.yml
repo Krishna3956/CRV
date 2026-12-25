@@ -36,14 +36,7 @@ jobs:
               out=$(mktemp)
               code=$(curl -sS -o "$out" -w '%{http_code}' --max-time 25 "https://app.trackmcp.com${path}?cb=$(date +%s%N)" 2>/dev/null || echo "ERR")
               ms=$(( $(date +%s%N) / 1000000 ))
-              sha=$(python3 - "$out" <<'PY' 2>/dev/null || true
-import json,sys
-try:
-    print(json.load(open(sys.argv[1])).get("release_sha",""))
-except Exception:
-    print("")
-PY
-)
+              sha=$(jq -r '.release_sha // ""' "$out" 2>/dev/null || true)
               note="$sha"
               if [ -z "$note" ]; then note=$(head -c 80 "$out" | tr -d '\n' | tr -s ' '); fi
               printf '%-22s %-34s %-6s %-7s %s\n' "$(date -u +%FT%TZ)" "$path" "$code" "$ms" "$note"
