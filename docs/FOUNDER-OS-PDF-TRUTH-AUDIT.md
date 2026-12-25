@@ -136,7 +136,7 @@ the server/environment setup and verification contract described in the PDF.
 ## Reconciliation note — 2026-10-30
 
 The package rows above were rechecked against the public registries on this
-date: npm serves `@trackmcp/sdk@0.1.28`; the reviewed source candidate for the CLI is `@trackmcp/cli@0.1.17`, and PyPI currently serves `trackmcp==0.1.20` while the reviewed source candidate is `trackmcp==0.1.21`
+date: npm serves `@trackmcp/sdk@0.1.28` and the reviewed source candidate is `@trackmcp/sdk@0.1.29`; the reviewed source candidate for the CLI is `@trackmcp/cli@0.1.17`, and PyPI currently serves `trackmcp==0.1.20` while the reviewed source candidate is `trackmcp==0.1.21`
 with the wheel digest recorded in the readiness ledger. The current source tree also passed the clean build/lint checks and the
 full 154-suite release gate. These checks establish artifact and engineering
 readiness, not a blanket pilot GO: authenticated customer-owned endpoint UAT,
