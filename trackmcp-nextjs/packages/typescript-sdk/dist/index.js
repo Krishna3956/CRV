@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { DEFAULT_MAX_BATCH_SIZE, DEFAULT_MAX_PAYLOAD_BYTES, DEFAULT_MAX_PAYLOAD_DEPTH, DEFAULT_MAX_PAYLOAD_KEYS, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_EVENTS, DEFAULT_MAX_STRING_LENGTH, payloadByteLength, sanitizePayload, } from "./privacy.js";
 export const TRACKMCP_SCHEMA_VERSION = "1";
 export const TRACKMCP_ACCOUNT_IDENTITY_VERSION = "sha256-v1";
@@ -208,32 +211,79 @@ function freezeClone(value) {
    unref'd so it never holds the process open, and nothing flushed on the way
    out. A run that sent one tool call and exited wrote zero events, while the
    same run with an eight-second wait delivered them. Track the clients that
-   actually hold undelivered events and flush them once when the event loop
-   drains, which is the moment a well-behaved script ends. */
+   actually hold undelivered events and drain them when the event loop drains
+   (a well-behaved script ending) or when the host stops the process with
+   SIGTERM, or a developer presses Ctrl-C (SIGINT). Whatever still cannot be
+   delivered within the bounded window is persisted so the next run delivers it
+   instead of losing it. SIGKILL cannot be covered: nothing runs after it. */
+const EXIT_FLUSH_TIMEOUT_MS = 2000;
+const EXIT_FLUSH_RETRY_MS = 100;
 const clientsWithPendingEvents = new Set();
-let exitHookInstalled = false;
+let exitHooksInstalled = false;
+let exitInProgress = false;
+function sleepFor(ms) {
+    return new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        timer.unref?.();
+    });
+}
+/* Drain in batches until the queue is empty or the deadline passes. A single
+   flush() call sends one batch and stops; during an outage it requeues and
+   returns, so a one-shot flush on exit loses everything after the first batch. */
+async function drainForExit(client, deadline) {
+    while (client.queueDepth() > 0 && Date.now() < deadline) {
+        await Promise.race([client.flush(), sleepFor(Math.max(0, deadline - Date.now()))]);
+        if (client.queueDepth() > 0 && Date.now() < deadline)
+            await sleepFor(Math.min(EXIT_FLUSH_RETRY_MS, Math.max(0, deadline - Date.now())));
+    }
+}
+async function flushAndPersistAll(deadline) {
+    const pending = [...clientsWithPendingEvents];
+    clientsWithPendingEvents.clear();
+    if (pending.length === 0)
+        return 0;
+    await Promise.allSettled(pending.map((client) => drainForExit(client, deadline)));
+    let spooled = 0;
+    for (const client of pending) {
+        if (client.queueDepth() > 0)
+            spooled += client.persistQueue();
+    }
+    return spooled;
+}
 function markPendingExit(client) {
     clientsWithPendingEvents.add(client);
-    if (exitHookInstalled)
+    if (exitHooksInstalled)
         return;
     if (typeof process === "undefined" || typeof process.once !== "function")
         return;
-    exitHookInstalled = true;
+    exitHooksInstalled = true;
     process.once("beforeExit", () => {
-        const pending = [...clientsWithPendingEvents];
-        clientsWithPendingEvents.clear();
-        if (pending.length === 0)
+        if (exitInProgress)
             return;
-        // beforeExit runs with an empty event loop; the fetch keeps it alive until
-        // the delivery settles, and the process exits once it has.
-        void Promise.allSettled(pending.map((client) => client.flush()));
+        exitInProgress = true;
+        // beforeExit runs with an empty event loop; the delivery keeps it alive
+        // until the queue settles or the bounded window closes.
+        void flushAndPersistAll(Date.now() + EXIT_FLUSH_TIMEOUT_MS).finally(() => {
+            exitInProgress = false;
+        });
     });
+    const onSignal = (code) => () => {
+        if (exitInProgress)
+            return;
+        exitInProgress = true;
+        // Await the drain, then exit with the conventional signal code. Firing the
+        // flush and returning is how a queue dies mid-flight: the process exits
+        // while the request is still in the air.
+        void flushAndPersistAll(Date.now() + EXIT_FLUSH_TIMEOUT_MS).finally(() => process.exit(code));
+    };
+    process.once("SIGTERM", onSignal(143));
+    process.once("SIGINT", onSignal(130));
 }
 export class TrackMCPClient {
     options;
     queue = [];
     queueBytes = 0;
-    diagnosticCounts = { droppedEvents: 0, hookErrors: 0, privacyErrors: 0 };
+    diagnosticCounts = { droppedEvents: 0, hookErrors: 0, privacyErrors: 0, recoveredEvents: 0, spooledEvents: 0 };
     toolCatalog = new Map();
     intentTools = new Set();
     timer;
@@ -261,6 +311,8 @@ export class TrackMCPClient {
             maxPayloadKeys: options.maxPayloadKeys ?? DEFAULT_MAX_PAYLOAD_KEYS,
             maxStringLength: options.maxStringLength ?? DEFAULT_MAX_STRING_LENGTH,
             flushIntervalMs: options.flushIntervalMs ?? 5000,
+            spoolPath: options.spoolPath,
+            exitFlushTimeoutMs: Math.max(0, Math.min(10_000, Math.floor(options.exitFlushTimeoutMs ?? EXIT_FLUSH_TIMEOUT_MS))),
             maxBatchSize: Math.max(1, Math.floor(options.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE)),
             maxQueueEvents: Math.max(1, Math.floor(options.maxQueueEvents ?? DEFAULT_MAX_QUEUE_EVENTS)),
             maxQueueBytes: Math.max(1, Math.floor(options.maxQueueBytes ?? DEFAULT_MAX_QUEUE_BYTES)),
@@ -279,6 +331,7 @@ export class TrackMCPClient {
         if (!apiKey)
             this.emitDiagnostic({ kind: "missing_api_key", retrying: false });
         if (!this.options.disabled) {
+            this.recoverSpool();
             this.timer = setInterval(() => void this.flush(), this.options.flushIntervalMs);
             this.timer.unref?.();
         }
@@ -567,6 +620,80 @@ export class TrackMCPClient {
     }
     getDiagnostics() {
         return { ...this.diagnosticCounts, queuedEvents: this.queue.length, queuedBytes: this.queueBytes };
+    }
+    /** Undelivered events still held in memory. */
+    queueDepth() {
+        return this.queue.length;
+    }
+    /* One spool per key and endpoint, so two processes pointed at the same
+       workspace share a file and two different workspaces never do. */
+    spoolFile() {
+        if (this.options.spoolPath === false)
+            return undefined;
+        if (typeof this.options.spoolPath === "string" && this.options.spoolPath)
+            return this.options.spoolPath;
+        try {
+            const scope = createHash("sha256").update(`${this.options.endpoint}|${this.options.apiKey ?? ""}`, "utf8").digest("hex").slice(0, 16);
+            return join(tmpdir(), `trackmcp-spool-${scope}.json`);
+        }
+        catch {
+            return undefined;
+        }
+    }
+    /** Persist the undelivered queue so the next run can deliver it. */
+    persistQueue() {
+        const file = this.spoolFile();
+        if (!file || this.queue.length === 0)
+            return 0;
+        const events = this.queue.slice(0, this.options.maxQueueEvents);
+        try {
+            mkdirSync(dirname(file), { recursive: true });
+            const temp = `${file}.${process.pid}.tmp`;
+            writeFileSync(temp, JSON.stringify(events), "utf8");
+            renameSync(temp, file);
+            this.diagnosticCounts.spooledEvents = events.length;
+            console.warn(`TrackMCP telemetry delivery did not settle before exit. Persisted ${events.length} event(s) to ${file}; the next run with this key delivers them.`);
+            return events.length;
+        }
+        catch {
+            // Persistence is best effort: it must never block or fail the host process.
+            return 0;
+        }
+    }
+    /** Deliver what a previous run could not. */
+    recoverSpool() {
+        const file = this.spoolFile();
+        if (!file)
+            return;
+        let raw;
+        try {
+            raw = readFileSync(file, "utf8");
+        }
+        catch {
+            return;
+        }
+        try {
+            const parsed = JSON.parse(raw);
+            const events = Array.isArray(parsed) ? parsed : [];
+            let recovered = 0;
+            for (const event of events.slice(0, this.options.maxQueueEvents)) {
+                if (event && typeof event === "object" && this.enqueue(event))
+                    recovered += 1;
+            }
+            this.diagnosticCounts.recoveredEvents += recovered;
+            if (recovered > 0) {
+                console.warn(`TrackMCP recovered ${recovered} undelivered telemetry event(s) from a previous run and will deliver them.`);
+                void this.flush();
+            }
+            rmSync(file, { force: true });
+        }
+        catch {
+            // A corrupt spool is dropped rather than blocking startup or looping.
+            try {
+                rmSync(file, { force: true });
+            }
+            catch { /* ignore */ }
+        }
     }
     track(name, payload = {}) {
         this.capture({
