@@ -176,7 +176,6 @@ export function OperatorConsole({ operatorEmail }: { operatorEmail: string }) {
           <button
             type="button"
             onClick={() => setStage("idle")}
-            disabled={stage === "working"}
             className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-line px-4 py-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-mist"
           >
             Cancel
