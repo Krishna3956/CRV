@@ -2,7 +2,7 @@
 ## 2026-12-25 — SDK exit-flush and headless CLI release candidate
 
 - [x] The release candidate `0.1.28` is prepared as `@trackmcp/sdk@0.1.28` and
-  `@trackmcp/cli@0.1.15`, alongside `trackmcp==0.1.21` on the resumed train.
+  `@trackmcp/cli@0.1.14`, alongside `trackmcp==0.1.20` on the resumed train.
   It carries two fixes found by walking the public docs as a stranger: the
   TypeScript SDK now flushes queued events when a short-lived process ends
   (before this, an immediate-exit script delivered nothing while the same run
@@ -3178,12 +3178,12 @@ evidence and are not current approval.
 
 ## 2026-10-27 TypeScript SDK publication reconciliation
 
-- [x] A direct inspection of the public `@trackmcp/sdk@0.1.21` tarball proved
+- [x] A direct inspection of the public `@trackmcp/sdk@0.1.20` tarball proved
   that it does not contain `recordAuthorizationOutcome`, while the source now
   carries the helper and is versioned as release candidate `0.1.22`.
 - [x] Updated the active runbook, execution plan, package-readiness record, and
   source metadata to distinguish the reviewed `0.1.22` candidate from the
-  installable `0.1.21` baseline. This prevents the new API from being claimed
+  installable `0.1.20` baseline. This prevents the new API from being claimed
   as public before registry verification.
 - [x] Reviewed release candidate `0.1.22` was published by workflow
   `40519934213` from main `5256cdf`; the public tarball contains the helper and
@@ -3398,7 +3398,7 @@ evidence and are not current approval.
   `trackmcp==0.1.12` artifacts were identified as public SDK changes rather
   than dashboard-only work.
 - [x] The batch train published without touching the unchanged CLI:
-  `@trackmcp/sdk@0.1.21`, `trackmcp==0.1.13`, and existing
+  `@trackmcp/sdk@0.1.20`, `trackmcp==0.1.13`, and existing
   `@trackmcp/cli@0.1.10`.
 - [x] Local package-release audit, TypeScript SDK tests/packed-consumer check,
   Python unit tests, and publish-workflow contracts passed.
