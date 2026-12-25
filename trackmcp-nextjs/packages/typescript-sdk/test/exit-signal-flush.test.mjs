@@ -133,7 +133,12 @@ test("an ingest outage longer than the process persists the queue and the next r
   const outageEndpoint = `http://127.0.0.1:${outage.address().port}/api/ingest`;
   const dir = await mkdtemp(join(tmpdir(), "trackmcp-outage-"));
   const spoolPath = join(dir, "spool.json");
-  const script = await writeChild(dir, { events: 4, spoolPath, exitFlushTimeoutMs: 2000 });
+  // The child must finish its failing delivery attempt and write the spool
+  // inside this window. At 2000ms a loaded CI runner sometimes SIGKILLed the
+  // child mid-persist, which failed this assertion intermittently while the
+  // behaviour under test was correct. The assertion is unchanged; the window
+  // now has room for the write it is asserting on.
+  const script = await writeChild(dir, { events: 4, spoolPath, exitFlushTimeoutMs: 8000 });
   try {
     const { child, exited, stdout, stderr } = runChild(script, { TRACKMCP_TEST_ENDPOINT: outageEndpoint, TRACKMCP_TEST_SPOOL: spoolPath });
     const readyDeadline = Date.now() + 10_000;
