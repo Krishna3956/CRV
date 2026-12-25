@@ -366,8 +366,8 @@ keeping resource URI/content and prompt names/arguments private by default?
   the installed registry artifacts; the CLI path does not.
 - [x] Publish changed SDK code only under a new approved version; the current
   reviewed TypeScript SDK is prepared as `@trackmcp/sdk@0.1.28`; the reviewed
-  train is `@trackmcp/cli@0.1.15` and
-  `trackmcp==0.1.20`, prepared from the reviewed source head for the gated
+  train is `@trackmcp/cli@0.1.17` and
+  `trackmcp==0.1.21`, prepared from the reviewed source head for the gated
   publication workflow. The prior published train (`0.1.20`/`0.1.10`/`0.1.12`)
   remains historical; exact checksums and provenance are recorded in the
   package readiness file.
