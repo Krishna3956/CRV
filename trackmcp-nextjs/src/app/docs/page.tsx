@@ -3,75 +3,66 @@ import { pageMeta } from "@/lib/seo";
 import { DocsShell, DocTitle, DocLead, DocSection, Para, Code, Inline, DocsNextSteps } from "@/components/DocsShell";
 
 export const metadata: Metadata = pageMeta({
-  title: "Go SDK | TrackMCP Docs",
-  description: "Instrument a Go MCP server with bounded, fail-open TrackMCP telemetry.",
-  path: "/docs/go",
+  title: ".NET SDK | TrackMCP Docs",
+  description: "Instrument an ASP.NET or .NET MCP server with bounded, fail-open TrackMCP telemetry.",
+  path: "/docs/dotnet",
 });
 
-export default function GoDocsPage() {
-  return <DocsShell active="/docs/go">
-    <DocTitle eyebrow="SDKs">Go SDK</DocTitle>
-    <DocLead>The Go package provides transport-neutral, fail-open telemetry primitives for MCP servers. Capture at the server or transport boundary and flush during graceful shutdown.</DocLead>
+export default function DotnetDocsPage() {
+  return <DocsShell active="/docs/dotnet">
+    <DocTitle eyebrow="SDKs">.NET SDK</DocTitle>
+    <DocLead>The .NET package provides transport-neutral, fail-open telemetry primitives for ASP.NET and .NET MCP servers. Capture at your middleware boundary and flush during graceful shutdown.</DocLead>
     <DocsNextSteps nativeHref="/docs/reference" />
     <DocSection title="Install">
-      <Para>The Go SDK is currently a reviewed source package in this repository; it is not advertised as a separately published registry release yet. Add the package from your pinned repository checkout and keep <Inline>TRACKMCP_KEY</Inline> in your process environment.</Para>
-      <Code>{`// From your pinned TrackMCP checkout:\ngo mod edit -replace github.com/trackmcp/trackmcp-go=../../trackmcp-nextjs/packages/go-sdk\ngo mod tidy`}</Code>
+      <Para>The .NET SDK is currently a reviewed source package in this repository; it is not advertised as a separately published NuGet release yet. Add a project reference from your pinned checkout and keep <Inline>TRACKMCP_KEY</Inline> in your server secret store.</Para>
+      <Code>{`dotnet add reference ../../trackmcp-nextjs/packages/dotnet-sdk/TrackMcp.csproj`}</Code>
     </DocSection>
     <DocSection title="Capture and flush">
-      <Code>{`client := trackmcp.New(trackmcp.Options{
-    APIKey: os.Getenv("TRACKMCP_KEY"),
-    Service: "acme-mcp-server",
-    Environment: "production",
+      <Code>{`using var telemetry = new TrackMcpClient(new TrackMcpOptions(
+    Environment.GetEnvironmentVariable("TRACKMCP_KEY") ?? "",
+    "acme-mcp-server",
+    "production",
     ServerVersion: "2026.10.26", // bounded release metadata (optional)
-    SDKVersion: "0.1.28",        // reviewed TypeScript release metadata (optional)
-    DeploymentID: "deploy-42",   // bounded release metadata (optional)
-})
-defer client.Flush()
+    SdkVersion: "0.1.28",        // reviewed TypeScript release metadata (optional)
+    DeploymentId: "deploy-42")); // bounded release metadata (optional)
 
-// At your MCP middleware or transport boundary:
-client.Capture(trackmcp.Event{
-    EventType: "tool_call",
-    ToolName: "lookup",
-    Success: true,
-})`}</Code>
-      <Para>Telemetry is asynchronous and fail-open: delivery errors do not block the MCP request. Keep captures bounded and never put API keys, OAuth tokens, prompts, results, or raw customer identifiers in event fields.</Para>
+// In the MCP middleware/transport boundary:
+telemetry.Capture("tool_call", "tools/call", toolName: "lookup", success: true);
+await telemetry.FlushAsync();`}</Code>
+      <Para>Capture and delivery are fail-open. Keep fields bounded and do not send API keys, OAuth tokens, prompts, results, or raw customer identifiers.</Para>
       <Para>Release labels are metadata only; they do not identify a customer or assert deployment health.</Para>
       <Code>{`// When the server process or stream fails outside a request:
-client.RecordTransportFailure("transport_closed", sessionID, durationMS)
-// or: client.RecordTransportFailure("transport_error", sessionID, durationMS)`}</Code>
+telemetry.RecordTransportFailure("transport_closed", sessionId, durationMs);
+// or: telemetry.RecordTransportFailure("transport_error", sessionId, durationMs);`}</Code>
       <Para>The transport observer records only bounded session metadata. It never accepts exception text, URLs, headers, or payloads.</Para>
     </DocSection>
     <DocSection id="oauth-outcome-observer" title="Bounded OAuth outcome observation">
       <Para>Record only a caller-owned authorization result. The helper accepts canonical HTTP 401/403 outcomes and emits metadata-only <Inline>unauthorized</Inline> or <Inline>forbidden</Inline> markers.</Para>
-      <Code>{`client.RecordAuthorizationOutcome("tools/call", response.StatusCode, sessionID)`}</Code>
+      <Code>{`telemetry.RecordAuthorizationOutcome("tools/call", response.StatusCode, sessionId);`}</Code>
       <Para>TrackMCP never receives bearer tokens, challenge headers, provider text, or authorization URLs. OAuth discovery, PKCE, consent, token exchange, refresh, and revocation remain application-owned.</Para>
     </DocSection>
     <DocSection id="entity-reads" title="Resources and prompts">
       <Para>Record a decoded <Inline>resources/read</Inline> or <Inline>prompts/get</Inline> response with the privacy-safe helper. The SDK hashes the URI or prompt name locally and emits only a bounded content/message count and result state; arguments and returned content never leave the process.</Para>
-      <Code>{`client.RecordEntityRead("resources", "resources/read", resourceURI, map[string]any{
-    "contents": decodedContents,
-}, sessionID)
-client.RecordEntityRead("prompts", "prompts/get", promptName, map[string]any{
-    "messages": decodedMessages,
-    "resultType": "complete",
-}, sessionID)`}</Code>
+      <Code>{`telemetry.RecordEntityRead("resources", "resources/read", resourceUri,
+    new JsonObject { ["contents"] = decodedContents }, sessionId);
+telemetry.RecordEntityRead("prompts", "prompts/get", promptName,
+    new JsonObject { ["messages"] = decodedMessages, ["resultType"] = "complete" }, sessionId);`}</Code>
       <Para>Call this after the MCP response has been decoded at your middleware boundary. It does not fetch resources or prompts and does not expose their bodies in TrackMCP.</Para>
     </DocSection>
     <DocSection title="Coverage and limits">
-      <Para>The Go package is a primitive rather than an automatic MCP transport wrapper. Your middleware supplies the protocol method, tool, transport, and outcome fields. Account identity must come from an already-validated application claim and is hashed before storage. TrackMCP does not implement OAuth or inspect bearer tokens.</Para>
+      <Para>The .NET package is a transport-neutral primitive, not an automatic MCP server wrapper. Your middleware supplies protocol and transport fields. Account identity comes only from an application-validated claim and is hashed before storage. TrackMCP does not implement OAuth or parse bearer tokens.</Para>
     </DocSection>
     <DocSection id="account-identity" title="Optional account identity">
       <Para>Resolve a stable, non-secret tenant or account handle in your own authenticated middleware and pass only that bounded handle in the event. Do not send an email, access token, URL, prompt, result, or raw user identifier. If your middleware cannot verify identity, omit it; the dashboard will keep the activity in an unresolved bucket.</Para>
-      <Code>{`client := trackmcp.New(trackmcp.Options{
-    APIKey: os.Getenv("TRACKMCP_KEY"),
-    AccountIDResolver: func() string {
-        return verifiedTenantForRequest()
-    },
-})`}</Code>
-      <Para><Inline>AccountIDResolver</Inline> must return an already-validated, non-secret handle. The SDK hashes it locally; resolver failures are fail-open and remain unresolved.</Para>
+      <Code>{`using var telemetry = new TrackMcpClient(new TrackMcpOptions(
+    Environment.GetEnvironmentVariable("TRACKMCP_KEY") ?? "",
+    "acme-mcp-server",
+    "production",
+    AccountIdResolver: () => verifiedTenantForRequest()));`}</Code>
+      <Para><Inline>AccountIdResolver</Inline> must return an already-validated, non-secret handle. The SDK hashes it locally; resolver failures are fail-open and remain unresolved.</Para>
     </DocSection>
     <DocSection id="verify-first-event" title="Verify your first event">
-      <Para>Set the key in the same process, make one real tool call, wait for a flush, then open Setup in the dashboard. A key being accepted is not evidence that an MCP event arrived.</Para>
+      <Para>Configure the key, make one real MCP tool call, flush during shutdown or after a bounded batch, then use Setup to confirm the event. Key creation alone never counts as telemetry.</Para>
     </DocSection>
   </DocsShell>;
 }
