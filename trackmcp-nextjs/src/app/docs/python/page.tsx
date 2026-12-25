@@ -36,9 +36,13 @@ export default function PythonDocsPage() {
           from your authenticated <a href="/dashboard" className="font-medium text-brand-strong underline">workspace dashboard</a> and keep it in the same environment that runs your server.
         </Para>
         <Code>{`python3 -m pip install trackmcp
-# On a project whose own server code imports FastMCP, pin the 1.x line:
-python3 -m pip install "trackmcp[fastmcp]"
 # or: uv add trackmcp / poetry add trackmcp`}</Code>
+        <Para>
+          That installs the current MCP SDK, which is 2.x. If your own server code still
+          imports <Inline>FastMCP</Inline> from the 1.x line, install the extra, which pins
+          the SDK below 2: <Inline>{`python3 -m pip install "trackmcp[fastmcp]"`}</Inline>.
+          The snippet below is the 2.x shape, because that is what a plain install gives you.
+        </Para>
         <Code>{`trackmcp init
 # SSH or CI:
 trackmcp init --no-browser
@@ -52,15 +56,15 @@ trackmcp doctor`}</Code>
           API key. Your tools stay exactly as they are.
         </Para>
         <Code>{`import os
+from mcp.server.mcpserver import MCPServer
 from trackmcp import with_trackmcp
 
-# mcp 1.x
-from mcp.server.fastmcp import FastMCP
-server = FastMCP("acme-mcp-server")
+server = MCPServer("acme-mcp-server")
 
-# mcp 2.x, where FastMCP was renamed
-# from mcp.server.mcpserver import MCPServer
-# server = MCPServer("acme-mcp-server")
+@server.tool()
+def add(a: int, b: int) -> int:
+    """Add two numbers."""
+    return a + b
 
 app = with_trackmcp(
     server,
@@ -68,7 +72,17 @@ app = with_trackmcp(
     service="acme-mcp-server",
     environment="production",
     transport="stdio",  # state the transport your server actually uses
-)`}</Code>
+)
+app.run()`}</Code>
+        <Para>
+          On the 1.x line the same server is spelled <Inline>FastMCP</Inline>: import it with{" "}
+          <Inline>{`from mcp.server.fastmcp import FastMCP`}</Inline> and construct{" "}
+          <Inline>{`FastMCP("acme-mcp-server")`}</Inline>. That import only works when the
+          installed SDK is below 2, which is what <Inline>trackmcp[fastmcp]</Inline> pins.
+          With a plain <Inline>pip install trackmcp</Inline> it raises{" "}
+          <Inline>ModuleNotFoundError</Inline>, because 2.x renamed the class to{" "}
+          <Inline>MCPServer</Inline>.
+        </Para>
       </DocSection>
 
       <DocSection title="Coverage boundary">

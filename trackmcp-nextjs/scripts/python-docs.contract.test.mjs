@@ -10,7 +10,16 @@ test("Python docs state the supported server-boundary coverage without overclaim
   assert.match(pythonDocs, /bounded server-side tool, session, and client observations/);
   assert.match(pythonDocs, /does not inspect a host application/);
   assert.match(pythonDocs, /Python MCP client transports/);
-  assert.match(pythonDocs, /from mcp\.server\.fastmcp import FastMCP/);
+  // The documented snippet has to run on what `pip install trackmcp` gives you,
+  // which is MCP 2.x, where FastMCP was renamed to MCPServer. The 1.x spelling
+  // stays documented, but only as the alternative, behind the fastmcp extra.
+  const primaryImport = pythonDocs.indexOf("from mcp.server.mcpserver import MCPServer");
+  const legacyImport = pythonDocs.indexOf("from mcp.server.fastmcp import FastMCP");
+  assert.ok(primaryImport >= 0, "the primary snippet must import MCPServer, not FastMCP");
+  assert.ok(legacyImport > primaryImport, "FastMCP must appear only after the 2.x snippet");
+  assert.match(pythonDocs, /trackmcp\[fastmcp\]/);
+  assert.match(pythonDocs, /pins\s+the SDK below 2|mcp<2/);
+  assert.match(pythonDocs, /ModuleNotFoundError/);
   assert.doesNotMatch(pythonDocs, /from mcp\.server import server/);
   assert.match(pythonDocs, /transport="stdio"/);
   assert.match(pythonDocs, /streamable_http/);

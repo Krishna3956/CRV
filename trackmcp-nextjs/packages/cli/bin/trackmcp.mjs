@@ -141,8 +141,13 @@ export async function runInit({ cwd = process.cwd(), flags = {}, client = create
     }
     outputLog("The existing TrackMCP key is not valid anymore. Starting a new browser authorization.");
   }
-  if (!(interactive ?? isInteractive(resolvedFlags))) {
-    errorLog("No usable TRACKMCP_KEY was found. init needs an interactive terminal; set TRACKMCP_KEY in CI or run init locally.");
+  // --no-browser is the documented path for a headless box: a device
+  // authorization needs no terminal, only something that can print a URL and
+  // poll. Only refuse when there is nothing to print, which is what a bare
+  // non-interactive run or --non-interactive means.
+  const headlessAuthorization = resolvedFlags.browser === false && !resolvedFlags.nonInteractive;
+  if (!(interactive ?? isInteractive(resolvedFlags)) && !headlessAuthorization) {
+    errorLog("No usable TRACKMCP_KEY was found. init needs an interactive terminal, --no-browser for a headless device authorization, or TRACKMCP_KEY in CI.");
     return { status: "non_interactive" };
   }
   const session = await client.startSession();
@@ -152,7 +157,7 @@ export async function runInit({ cwd = process.cwd(), flags = {}, client = create
     const opened = await openBrowserImpl(verificationUrl);
     if (!opened) outputLog("The browser could not be opened. Use the URL and code above on another device.");
   }
-  outputLog("Waiting for browser approval (press Ctrl-C to cancel)…");
+  outputLog(headlessAuthorization ? "Waiting for approval on another device (press Ctrl-C to cancel)…" : "Waiting for browser approval (press Ctrl-C to cancel)…");
   const result = await pollDeviceSession(client, session, { sleep, now });
   if (result.status !== "approved") {
     if (result.status === "denied") errorLog(`TrackMCP authorization was denied (${result.reasonCategory || "user_denied"}). Run npx @trackmcp/cli init to try again.`);

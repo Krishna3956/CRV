@@ -204,6 +204,31 @@ function freezeClone(value) {
     };
     return freeze(clone);
 }
+/* A short-lived script used to lose every queued event: the flush interval is
+   unref'd so it never holds the process open, and nothing flushed on the way
+   out. A run that sent one tool call and exited wrote zero events, while the
+   same run with an eight-second wait delivered them. Track the clients that
+   actually hold undelivered events and flush them once when the event loop
+   drains, which is the moment a well-behaved script ends. */
+const clientsWithPendingEvents = new Set();
+let exitHookInstalled = false;
+function markPendingExit(client) {
+    clientsWithPendingEvents.add(client);
+    if (exitHookInstalled)
+        return;
+    if (typeof process === "undefined" || typeof process.once !== "function")
+        return;
+    exitHookInstalled = true;
+    process.once("beforeExit", () => {
+        const pending = [...clientsWithPendingEvents];
+        clientsWithPendingEvents.clear();
+        if (pending.length === 0)
+            return;
+        // beforeExit runs with an empty event loop; the fetch keeps it alive until
+        // the delivery settles, and the process exits once it has.
+        void Promise.allSettled(pending.map((client) => client.flush()));
+    });
+}
 export class TrackMCPClient {
     options;
     queue = [];
@@ -530,6 +555,7 @@ export class TrackMCPClient {
         }
         this.queue.push(event);
         this.queueBytes += eventBytes;
+        markPendingExit(this);
         while (this.queue.length > this.options.maxQueueEvents || this.queueBytes > this.options.maxQueueBytes) {
             const dropped = this.queue.shift();
             if (!dropped)
@@ -633,6 +659,8 @@ export class TrackMCPClient {
         })
             .finally(() => {
             this.flushing = undefined;
+            if (this.queue.length === 0)
+                clientsWithPendingEvents.delete(this);
             if (delivered && this.queue.length >= this.options.maxBatchSize)
                 void this.flush();
         });
