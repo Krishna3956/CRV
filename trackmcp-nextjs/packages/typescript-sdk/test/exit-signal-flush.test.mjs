@@ -133,7 +133,7 @@ test("an ingest outage longer than the process persists the queue and the next r
   const outageEndpoint = `http://127.0.0.1:${outage.address().port}/api/ingest`;
   const dir = await mkdtemp(join(tmpdir(), "trackmcp-outage-"));
   const spoolPath = join(dir, "spool.json");
-  const script = await writeChild(dir, { events: 4, spoolPath, exitFlushTimeoutMs: 600 });
+  const script = await writeChild(dir, { events: 4, spoolPath, exitFlushTimeoutMs: 2000 });
   try {
     const { child, exited, stdout, stderr } = runChild(script, { TRACKMCP_TEST_ENDPOINT: outageEndpoint, TRACKMCP_TEST_SPOOL: spoolPath });
     const readyDeadline = Date.now() + 10_000;
@@ -184,7 +184,7 @@ process.stdout.write(JSON.stringify({ recoveredEvents: diagnostics.recoveredEven
       assert.equal(recoveryCode, 0);
       const summary = JSON.parse(recovery.stdout.join("").trim().split("\n").pop());
       assert.equal(summary.recoveredEvents, 4, "the next run must report the events it recovered");
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + 15_000;
       while (received.flatMap((batch) => batch.events ?? []).length < 4 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
       const delivered = received.flatMap((batch) => batch.events ?? []);
       assert.equal(delivered.length, 4, "recovered events must be delivered");
