@@ -3444,7 +3444,7 @@ function DataTrustPanel({
             <span>Queued {fmt(refreshStatus.queued)}</span>
             <span>Retryable {fmt(refreshStatus.retryable)}</span>
             <span>Failed {fmt(refreshStatus.failed)}</span>
-            <span>Max lag {refreshStatus.max_queue_lag_ms ? `${Math.round(refreshStatus.max_queue_lag_ms / 1000)}s` : "0s"}</span>
+            <span>Max lag {refreshStatus.max_queue_lag_ms == null ? "N/A" : `${Math.round(refreshStatus.max_queue_lag_ms / 1000)}s`}</span>
           </div>
           {refreshStatus.worker_health && (
             <div className="mt-3 grid gap-2 text-[11px] text-muted sm:grid-cols-4" aria-label="Dashboard refresh checks">
@@ -3808,7 +3808,7 @@ function JourneysView({
       )}
       {analytics.journey_activity && <>
         <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Work sessions observed" value={fmt(analytics.journey_activity.interaction_count)} icon={Route} helper="Bounded observed paths" />
+          <Kpi label="Observed paths" value={fmt(analytics.journey_activity.interaction_count)} icon={Route} helper="A call without a session id counts as its own path" />
           <Kpi label="Typical steps per piece of work" value={analytics.journey_activity.typical_journey_length == null ? "N/A" : fmt(analytics.journey_activity.typical_journey_length)} icon={ListChecks} helper="Median observed steps" />
           <Kpi label="Work waiting for an answer" value={fmt(analytics.journey_activity.stalled_interactions)} icon={Info} helper="Explicit needs-input states" />
           <Kpi label="Work that resumed after a pause" value={fmt(analytics.journey_activity.resumed_after_stall)} icon={RotateCcw} helper="Observed retry evidence" />
@@ -4026,7 +4026,7 @@ function CapabilitiesView({
             <Kpi label="Features used per account group" value={activity.avg_tools_used_per_account === null ? "N/A" : activity.avg_tools_used_per_account.toFixed(1)} icon={Blocks} helper={`Privacy-safe account groups · ${fmt(activity.advertised_tools)} available`} />
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-            <Panel title="Most-used features" subtitle="Which capabilities are carrying the observed activity">
+            <Panel title="Most-used features" subtitle={`Top ${Math.min(8, analytics.tools.length)} of ${fmt(analytics.tools.length)} capabilities by observed calls`}>
               <div className="space-y-3">
                 {analytics.tools.slice(0, 8).map((tool) => {
                   const share = analytics.tool_calls ? tool.calls / analytics.tool_calls : 0;
@@ -5508,8 +5508,8 @@ function SetupView({
   const snippets = {
     TypeScript: `npm install @trackmcp/sdk\n\nimport { withTrackMCP } from "@trackmcp/sdk";\nexport default withTrackMCP(server, {\n  apiKey: process.env.TRACKMCP_KEY!,\n  service: "${boundedService || "my-mcp-server"}",\n  environment: "${boundedEnvironment}",\n});`,
     Python: `python3 -m pip install trackmcp\n\nimport os\nfrom trackmcp import with_trackmcp\napp = with_trackmcp(server, api_key=os.environ["TRACKMCP_KEY"], service="${boundedService || "my-mcp-server"}", environment="${boundedEnvironment}")`,
-    Go: `git clone --filter=blob:none --no-checkout https://github.com/Krishna3956/CRV.git\ncd CRV\ngit sparse-checkout set packages/go-sdk\n\n// Use the reviewed source package until a registry release is published.\nclient := trackmcp.New(trackmcp.Options{\n  APIKey: os.Getenv("TRACKMCP_KEY"),\n  Service: "${boundedService || "my-mcp-server"}",\n  Environment: "${boundedEnvironment}",\n})`,
-    ".NET": `dotnet add ./YourMcpServer.csproj reference ./packages/dotnet-sdk/TrackMcp.csproj\n\nvar telemetry = new TrackMcpClient(new TrackMcpOptions(\n    Environment.GetEnvironmentVariable("TRACKMCP_KEY") ?? "",\n    "${boundedService || "my-mcp-server"}",\n    "${boundedEnvironment}"));`,
+    Go: `# 1. Fetch the source package (no registry release yet):\ngit clone --filter=blob:none --no-checkout https://github.com/Krishna3956/CRV.git "$HOME/trackmcp-src"\ncd "$HOME/trackmcp-src" && git sparse-checkout set trackmcp-nextjs/packages/go-sdk && git checkout\n\n# 2. From your own server module, point the module at that checkout:\ngo mod edit -replace github.com/trackmcp/trackmcp-go="$HOME/trackmcp-src/trackmcp-nextjs/packages/go-sdk"\n\n# 3. After you add the import shown below:\ngo mod tidy\n\n// Use the reviewed source package until a registry release is published.\nclient := trackmcp.New(trackmcp.Options{\n  APIKey: os.Getenv("TRACKMCP_KEY"),\n  Service: "${boundedService || "my-mcp-server"}",\n  Environment: "${boundedEnvironment}",\n})`,
+    ".NET": `# 1. Fetch the source package (no NuGet release yet):\ngit clone --filter=blob:none --no-checkout https://github.com/Krishna3956/CRV.git "$HOME/trackmcp-src"\ncd "$HOME/trackmcp-src" && git sparse-checkout set trackmcp-nextjs/packages/dotnet-sdk && git checkout\n\n# 2. From your own server project:\ndotnet add reference "$HOME/trackmcp-src/trackmcp-nextjs/packages/dotnet-sdk/TrackMcp.csproj"\n\nvar telemetry = new TrackMcpClient(new TrackMcpOptions(\n    Environment.GetEnvironmentVariable("TRACKMCP_KEY") ?? "",\n    "${boundedService || "my-mcp-server"}",\n    "${boundedEnvironment}"));`,
   };
   const otelEndpoint = "https://trackmcp.com/api/v1/otel/v1/traces";
   const documentationHref = `https://trackmcp.com/docs/${language === "TypeScript" ? "typescript" : language === "Python" ? "python" : language === "Go" ? "go" : "dotnet"}`;

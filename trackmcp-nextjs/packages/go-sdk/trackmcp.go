@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"regexp"
@@ -531,7 +532,16 @@ func (c *Client) FlushContext(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.options.Endpoint, bytes.NewReader(body)); if err != nil { requeue(); return err }; req.Header.Set("Content-Type", "application/json"); req.Header.Set("Authorization", "Bearer "+c.options.APIKey); req.Header.Set("User-Agent", trackmcpEdgeUserAgent)
 	httpClient := c.options.HTTPClient; if httpClient == nil { httpClient = http.DefaultClient }
 	resp, err := httpClient.Do(req); if err != nil { requeue(); return err }
-	if resp.StatusCode >= 300 { requeue(); resp.Body.Close(); return fmt.Errorf("trackmcp: ingest returned HTTP %d", resp.StatusCode) }
+	if resp.StatusCode >= 300 {
+		requeue()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		resp.Body.Close()
+		err := fmt.Errorf("trackmcp: ingest returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		// Fail-open must not mean fail-silent: a rejected key or a blocked edge
+		// looked identical to a working install until the dashboard was opened.
+		fmt.Fprintf(os.Stderr, "%v (event kept in the bounded retry queue)\n", err)
+		return err
+	}
 	resp.Body.Close(); return nil
 }
 

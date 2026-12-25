@@ -14,8 +14,8 @@ export default function DotnetDocsPage() {
     <DocLead>The .NET package provides transport-neutral, fail-open telemetry primitives for ASP.NET and .NET MCP servers. Capture at your middleware boundary and flush during graceful shutdown.</DocLead>
     <DocsNextSteps nativeHref="/docs/reference" />
     <DocSection title="Install">
-      <Para>The .NET SDK is currently a reviewed source package in this repository; it is not advertised as a separately published NuGet release yet. Add a project reference from your pinned checkout and keep <Inline>TRACKMCP_KEY</Inline> in your server secret store.</Para>
-      <Code>{`dotnet add reference ../../trackmcp-nextjs/packages/dotnet-sdk/TrackMcp.csproj`}</Code>
+      <Para>The .NET SDK is currently a reviewed source package in this repository; it is not advertised as a separately published NuGet release yet. Fetch the source package, then reference its project file and keep <Inline>TRACKMCP_KEY</Inline> in your server secret store.</Para>
+      <Code>{`# 1. Fetch the source package (no NuGet release yet):\ngit clone --filter=blob:none --no-checkout https://github.com/Krishna3956/CRV.git "$HOME/trackmcp-src"\ncd "$HOME/trackmcp-src" && git sparse-checkout set trackmcp-nextjs/packages/dotnet-sdk && git checkout\n\n# 2. From your own server project:\ndotnet add reference "$HOME/trackmcp-src/trackmcp-nextjs/packages/dotnet-sdk/TrackMcp.csproj"`}</Code>
     </DocSection>
     <DocSection title="Capture and flush">
       <Code>{`using var telemetry = new TrackMcpClient(new TrackMcpOptions(
@@ -23,7 +23,7 @@ export default function DotnetDocsPage() {
     "acme-mcp-server",
     "production",
     ServerVersion: "2026.10.26", // bounded release metadata (optional)
-    SdkVersion: "0.1.28",        // reviewed TypeScript release metadata (optional)
+    SdkVersion: "0.1.29",        // reviewed TypeScript release metadata (optional)
     DeploymentId: "deploy-42")); // bounded release metadata (optional)
 
 // In the MCP middleware/transport boundary:

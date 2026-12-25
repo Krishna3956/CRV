@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/repository/supabase";
 import { formatMcpName, toolSlug } from "@/lib/repository/types";
 import { SITE_URL } from "@/lib/seo";
 import { normalizeSubmissionAttribution } from "@/lib/submission-attribution";
+import { withdrawalToken } from "@/lib/repository/withdrawal";
 
 /* Validate a GitHub repo URL, fetch its metadata (server-side, optional token),
    and insert it into the mcp_tools table with status "pending". */
@@ -84,8 +85,11 @@ export async function POST(req: Request) {
   const attribution = normalizeSubmissionAttribution(submissionAttribution as Record<string, unknown> | null, submittedAt, requestedSubmissionEventId);
 
   let error: { code?: string; message?: string; details?: string } | null = null;
+  let insertedId = "";
   try {
-    ({ error } = await supabase.from("mcp_tools").insert({
+    // Ask for the new row's id back: the confirmation screen needs it to issue
+    // a withdrawal for exactly this listing and nothing else.
+    const inserted = await supabase.from("mcp_tools").insert({
       github_url: url,
       repo_name: repoData.name,
       description: repoData.description,
@@ -97,7 +101,9 @@ export async function POST(req: Request) {
       submitter_email: email || null,
       wants_featured: wantsFeatured,
       submission_attribution: attribution,
-    }));
+    }).select("id").maybeSingle();
+    error = inserted.error;
+    insertedId = typeof inserted.data?.id === "string" ? inserted.data.id : "";
   } catch (insertError) {
     console.error("MCP submission insert failed", { url, error: insertError });
     return NextResponse.json({ error: "Could not save the submission." }, { status: 500 });
@@ -158,5 +164,5 @@ export async function POST(req: Request) {
   // submissions instead of waiting for its hourly ISR window to expire.
   revalidatePath("/tool-sitemap.xml");
   revalidatePath("/tool-sitemap/[shard]", "page");
-  return NextResponse.json({ ok: true, repo_name: repoData.name, stars: repoData.stargazers_count, listing_url: trackmcpUrl, submission_event_id: attribution.submission_event_id, submitted_at: submittedAt });
+  return NextResponse.json({ ok: true, repo_name: repoData.name, stars: repoData.stargazers_count, listing_url: trackmcpUrl, submission_event_id: attribution.submission_event_id, submitted_at: submittedAt, listing_id: insertedId || null, withdrawal_token: insertedId ? withdrawalToken(insertedId) : null });
 }

@@ -7,12 +7,14 @@ Status: active autonomous audit, started 2026-10-21.
   partial fix: it flushes on natural exit only, it does not handle SIGTERM or
   SIGINT, and a queue that is requeued during an ingest outage still dies with
   the process. It stays on npm as superseded rather than deprecated.
-- [ ] The release candidate `0.1.28` is prepared as `@trackmcp/sdk@0.1.28`: a
+- [ ] The release candidate `0.1.29` is prepared as `@trackmcp/sdk@0.1.29`: a
   bounded drain on SIGTERM and SIGINT before exit, and a queue that survives the
   exit, persisted and delivered by the next run, so an outage longer than the
   process no longer loses events silently. The same train carries
-  `@trackmcp/cli@0.1.15` (headless `init --no-browser`), and the release candidate `0.1.20`
-  as `trackmcp==0.1.20` (version alignment only).
+  `@trackmcp/cli@0.1.17` (the CLI proxy argv fix and the `trackmcp-cli`
+  User-Agent), and the release candidate `0.1.21` as `trackmcp==0.1.21`
+  (the spool recovery fix, so a second client in one process no longer
+  recovers and re-emits another client's queued events).
 - [x] The publication gate no longer aborts a partly published train: preflight
   reports instead of failing, an existing version is treated as satisfied only
   when its published integrity matches the local build, and every skip is logged
