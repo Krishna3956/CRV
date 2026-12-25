@@ -29,11 +29,17 @@ test("health exposes only bounded non-secret runtime identity", async () => {
       assert.ok(Number.isInteger(space.used_mb) && space.used_mb >= 0);
     }
     assert.ok(body.requests && typeof body.requests === "object");
+    assert.ok(body.route_memory && typeof body.route_memory === "object");
+    for (const [route, growth] of Object.entries(body.route_memory)) {
+      assert.equal(typeof route, "string");
+      assert.ok(Number.isInteger(growth.array_buffers_mb) && growth.array_buffers_mb >= 0);
+      assert.ok(Number.isInteger(growth.rss_mb) && growth.rss_mb >= 0);
+    }
     assert.ok(Array.isArray(body.samples) && body.samples.length > 0 && body.samples.length <= 24);
     for (const sample of body.samples) {
       assert.ok(Number.isInteger(sample.uptime_s) && Number.isInteger(sample.heap_used_mb));
     }
-    assert.deepEqual(Object.keys(body).sort(), ["instance", "memory", "node_options", "release_sha", "requests", "samples", "spaces", "status", "uptime_s"]);
+    assert.deepEqual(Object.keys(body).sort(), ["instance", "memory", "node_options", "release_sha", "requests", "route_memory", "samples", "spaces", "status", "uptime_s"]);
   } finally {
     if (previous === undefined) delete process.env.TRACKMCP_RELEASE_SHA;
     else process.env.TRACKMCP_RELEASE_SHA = previous;
