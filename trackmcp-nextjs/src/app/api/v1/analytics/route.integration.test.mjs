@@ -598,3 +598,27 @@ test("analytics does not promote low-volume tool observations into broken-produc
   assert.equal(body.insights.some((item) => item.title.includes("rare_")), false);
   assert.equal(body.issue_activity.actionable_signals, 0);
 });
+
+test("one resource read and one prompt get each count once, and their server response is terminal", async () => {
+  // The SDK records a request and a response as two events. Neither carries an
+  // interaction handle on stdio, so the read model has to join them on the
+  // request id within the session: otherwise one read moves the count by two
+  // and every read reads as Unknown even though the content came back.
+  const handler = createAnalyticsHandler(() => fakeAdmin([
+    event({ event_id: "read-request", event_type: "protocol", mcp_method: "resources/read", direction: "client_to_server", request_id: "2", session_id: "session-a", started_at: "2026-09-06T00:00:00Z" }),
+    event({ event_id: "read-response", event_type: "protocol", mcp_method: "resources/read", direction: "server_to_client", request_id: "2", session_id: "session-a", success: true, is_error: false, started_at: "2026-09-06T00:00:01Z" }),
+    event({ event_id: "prompt-request", event_type: "protocol", mcp_method: "prompts/get", direction: "client_to_server", request_id: "3", session_id: "session-a", started_at: "2026-09-06T00:00:02Z" }),
+    event({ event_id: "prompt-response", event_type: "protocol", mcp_method: "prompts/get", direction: "server_to_client", request_id: "3", session_id: "session-a", success: true, is_error: false, started_at: "2026-09-06T00:00:03Z" }),
+    // A second session may reuse request id 3; it is a different call.
+    event({ event_id: "prompt-request-2", event_type: "protocol", mcp_method: "prompts/get", direction: "client_to_server", request_id: "3", session_id: "session-b", started_at: "2026-09-06T00:00:04Z" }),
+    event({ event_id: "prompt-response-2", event_type: "protocol", mcp_method: "prompts/get", direction: "server_to_client", request_id: "3", session_id: "session-b", success: true, is_error: false, started_at: "2026-09-06T00:00:05Z" }),
+  ]));
+  const response = await handler(new Request("http://analytics.test/api/v1/analytics?days=7", { headers: { authorization: "Bearer key" } }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.resource_prompt_activity.resource_reads, 1, "one resource read must count once, not once per event");
+  assert.equal(body.resource_prompt_activity.prompt_calls, 2, "the same request id in another session is a separate call");
+  assert.equal(body.resource_prompt_activity.resource_completion_rate, 1);
+  assert.equal(body.resource_prompt_activity.prompt_completion_rate, 1);
+  assert.deepEqual(body.resource_prompt_activity.outcomes.find((item) => item.kind === "resource"), { kind: "resource", interactions: 1, complete: 1, stalled: 0, errored: 0, unknown: 0, linked_retry_count: 1 });
+});
