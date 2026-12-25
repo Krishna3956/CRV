@@ -75,12 +75,12 @@ app = with_trackmcp(
 )
 app.run()`}</Code>
         <Para>
-          On the 1.x line the same server is spelled <Inline>FastMCP</Inline>: import it with
-          <Inline>{`from mcp.server.fastmcp import FastMCP`}</Inline> and construct
+          On the 1.x line the same server is spelled <Inline>FastMCP</Inline>: import it with{" "}
+          <Inline>{`from mcp.server.fastmcp import FastMCP`}</Inline> and construct{" "}
           <Inline>{`FastMCP("acme-mcp-server")`}</Inline>. That import only works when the
           installed SDK is below 2, which is what <Inline>trackmcp[fastmcp]</Inline> pins.
-          With a plain <Inline>pip install trackmcp</Inline> it raises
-          <Inline>ModuleNotFoundError</Inline>, because 2.x renamed the class to
+          With a plain <Inline>pip install trackmcp</Inline> it raises{" "}
+          <Inline>ModuleNotFoundError</Inline>, because 2.x renamed the class to{" "}
           <Inline>MCPServer</Inline>.
         </Para>
       </DocSection>
