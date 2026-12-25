@@ -21,6 +21,14 @@
  * On a dying instance this is the evidence that survives: the process is killed,
  * so anything held in memory (including /api/health counters) dies with it,
  * while the log lines are already in CloudWatch.
+ *
+ * The sampling heap profiler lives here too, and that is deliberate. It used to
+ * sit in `src/instrumentation.ts`, and on a real deployment that file was never
+ * loaded by the standalone server: no `armed` line, no `skipped` line, nothing,
+ * across three deploys. A profiler that might not be running is worse than none,
+ * because its silence reads as "nothing to report". This file is proven to run -
+ * its request lines are in the log - so the profiler arms from the first request
+ * handled here and says so out loud.
  */
 import http from "node:http";
 
@@ -56,6 +64,108 @@ function routeOf(url) {
   return pathname.slice(0, MAX_PATH) || "/";
 }
 
+const PROFILER_SAMPLE_INTERVAL_BYTES = 32768;
+const PROFILER_TRIGGER_RATIO = 0.6;
+const PROFILER_TOP_SITES = 20;
+const PROFILER_CHECK_INTERVAL_MS = 5_000;
+
+let profilerStarted = false;
+
+function summarizeProfile(root) {
+  const totals = new Map();
+  const walk = (node) => {
+    const frame = node?.callFrame || {};
+    const name = frame.functionName ? frame.functionName : "(anonymous)";
+    const url = typeof frame.url === "string" ? frame.url.replace(/^file:\/\//, "").slice(-80) : "(native)";
+    const site = `${name} ${url}:${frame.lineNumber ?? 0}`;
+    totals.set(site, (totals.get(site) || 0) + (node?.selfSize || 0));
+    for (const child of node?.children || []) walk(child);
+  };
+  walk(root);
+  return [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, PROFILER_TOP_SITES)
+    .map(([site, bytes]) => ({ site, self_mb: Math.round((bytes / (1024 * 1024)) * 100) / 100 }));
+}
+
+/**
+ * Arm the sampling heap profiler on the first request, and log the top
+ * allocation sites once the heap crosses the trigger.
+ *
+ * Sampling, not a snapshot: a snapshot of a 2 GB heap needs 4-6 GB on a 4 GB
+ * instance. This costs a few percent CPU and produces kilobytes that fit in the
+ * log.
+ */
+async function armProfiler() {
+  if (profilerStarted) return;
+  profilerStarted = true;
+  if (process.env.TRACKMCP_HEAP_PROFILE === "false") {
+    console.warn("TrackMCP heap profiler skipped", JSON.stringify({ reason: "TRACKMCP_HEAP_PROFILE=false" }));
+    return;
+  }
+  try {
+    const { Session } = await import("node:inspector");
+    const v8 = await import("node:v8");
+    const session = new Session();
+    session.connect();
+    await new Promise((resolve, reject) =>
+      session.post("HeapProfiler.enable", (error) => (error ? reject(error) : resolve())),
+    );
+    await new Promise((resolve, reject) =>
+      session.post("HeapProfiler.startSampling", { samplingInterval: PROFILER_SAMPLE_INTERVAL_BYTES }, (error) =>
+        error ? reject(error) : resolve(),
+      ),
+    );
+    const limit = v8.getHeapStatistics().heap_size_limit;
+    console.warn(
+      "TrackMCP heap profiler armed",
+      JSON.stringify({
+        source: "request-log preload",
+        sampling_interval_bytes: PROFILER_SAMPLE_INTERVAL_BYTES,
+        trigger_ratio: PROFILER_TRIGGER_RATIO,
+        trigger_mb: Math.round((limit * PROFILER_TRIGGER_RATIO) / (1024 * 1024)),
+        heap_limit_mb: Math.round(limit / (1024 * 1024)),
+        check_interval_ms: PROFILER_CHECK_INTERVAL_MS,
+      }),
+    );
+    let reported = false;
+    const timer = setInterval(() => {
+      if (reported) return;
+      try {
+        const used = process.memoryUsage().heapUsed;
+        const currentLimit = v8.getHeapStatistics().heap_size_limit;
+        if (!currentLimit || used < currentLimit * PROFILER_TRIGGER_RATIO) return;
+        reported = true;
+        session.post("HeapProfiler.stopSampling", (error, result) => {
+          if (error) {
+            console.warn("TrackMCP heap profile failed", JSON.stringify({ message: error.message }));
+            return;
+          }
+          const sites = result?.profile?.head ? summarizeProfile(result.profile.head) : [];
+          console.warn(
+            "TrackMCP heap profile at trigger",
+            JSON.stringify({
+              heap_used_mb: Math.round(used / (1024 * 1024)),
+              heap_limit_mb: Math.round(currentLimit / (1024 * 1024)),
+              sites,
+            }),
+          );
+          clearInterval(timer);
+          session.disconnect();
+        });
+      } catch (error) {
+        console.warn("TrackMCP heap profile check failed", JSON.stringify({ message: String(error?.message || error) }));
+      }
+    }, PROFILER_CHECK_INTERVAL_MS);
+    if (typeof timer.unref === "function") timer.unref();
+  } catch (error) {
+    console.warn(
+      "TrackMCP heap profiler failed to start",
+      JSON.stringify({ message: String(error?.message || error) }),
+    );
+  }
+}
+
 function install() {
   if (http[installed]) return false;
   http[installed] = true;
@@ -67,6 +177,7 @@ function install() {
     const response = args[1];
     if (!request || !response) return originalEmit.call(this, event, ...args);
 
+    void armProfiler();
     const startedAt = process.hrtime.bigint();
     const before = process.memoryUsage();
     const method = typeof request.method === "string" ? request.method.slice(0, 10) : "GET";
@@ -104,4 +215,4 @@ function install() {
 
 install();
 
-export { install, routeOf };
+export { armProfiler, install, routeOf, summarizeProfile };

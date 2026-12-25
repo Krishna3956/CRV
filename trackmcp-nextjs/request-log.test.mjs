@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
-import { routeOf } from "./request-log.mjs";
+import { routeOf, summarizeProfile } from "./request-log.mjs";
 
 async function withServer(run) {
   const server = http.createServer((_request, response) => {
@@ -20,7 +20,7 @@ async function withServer(run) {
 function captureStdout() {
   const lines = [];
   const original = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk, ...rest) => {
+  process.stdout.write = (chunk) => {
     lines.push(typeof chunk === "string" ? chunk : chunk.toString());
     return true;
   };
@@ -73,4 +73,20 @@ test("routeOf strips the query, keeps the path, and caps its length", () => {
   assert.equal(routeOf(""), "/");
   assert.equal(routeOf(undefined), "/");
   assert.equal(routeOf("/" + "a".repeat(500)).length, 200);
+});
+
+test("summarizeProfile reports the largest self-size sites first", () => {
+  const profile = {
+    callFrame: { functionName: "", url: "node:internal", lineNumber: 0 },
+    selfSize: 1024,
+    children: [
+      { callFrame: { functionName: "getToolsByCategory", url: "file:///app/queries.js", lineNumber: 252 }, selfSize: 3 * 1024 * 1024 },
+      { callFrame: { functionName: "withDisplayCategories", url: "file:///app/queries.js", lineNumber: 88 }, selfSize: 1024 * 1024 },
+    ],
+  };
+  const sites = summarizeProfile(profile);
+  assert.equal(sites[0].site, "getToolsByCategory /app/queries.js:252");
+  assert.equal(sites[0].self_mb, 3);
+  assert.equal(sites[1].self_mb, 1);
+  assert.equal(sites.length, 3);
 });
