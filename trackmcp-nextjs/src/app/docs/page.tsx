@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { pageMeta } from "@/lib/seo";
+import Link from "next/link";
+import { ArrowRight, Terminal, Braces, Plug, SlidersHorizontal, Activity, Check, ShieldCheck, Code2, LockKeyhole } from "lucide-react";
 import {
   DocsShell,
   DocTitle,
@@ -8,284 +10,225 @@ import {
   Para,
   Code,
   Inline,
-  DocsNextSteps,
 } from "@/components/DocsShell";
 
 export const metadata: Metadata = pageMeta({
-  title: "Python SDK | TrackMCP Docs",
+  title: "Docs | TrackMCP",
   description:
-    "Install the trackmcp package and wrap your Python MCP server to capture bounded server-side tool, session, and client observations.",
-  path: "/docs/python",
+    "Get up and running with TrackMCP in minutes. Install the SDK, wrap your server, and start seeing analytics.",
+  path: "/docs",
 });
 
-export default function PythonDocsPage() {
-  return (
-    <DocsShell active="/docs/python">
-      <DocTitle eyebrow="SDKs">Python SDK</DocTitle>
-      <DocLead>
-        The <Inline>trackmcp</Inline> package wraps an MCP server at its server
-        boundary to capture bounded tool, session, catalog, and client observations.
-        It works with Python 3.9+ and the official MCP SDK.
-      </DocLead>
-      <DocsNextSteps nativeHref="/docs/reference" />
+const cards = [
+  { icon: Terminal, t: "TypeScript SDK", d: "Wrap a Node MCP server in one line.", href: "/docs/typescript" },
+  { icon: Terminal, t: "CLI proxy", d: "Launch a bounded local stdio observer without changing your server.", href: "/docs/cli" },
+  { icon: Braces, t: "Python SDK", d: "Wrap a Python MCP server and capture calls, sessions, and clients.", href: "/docs/python" },
+  { icon: Code2, t: "Go SDK", d: "Capture bounded events from Go MCP middleware and flush on shutdown.", href: "/docs/go" },
+  { icon: Code2, t: ".NET SDK", d: "Capture fail-open events from ASP.NET and .NET MCP middleware.", href: "/docs/dotnet" },
+  { icon: Plug, t: "REST API", d: "Query your own metrics programmatically.", href: "/docs/api" },
+  { icon: SlidersHorizontal, t: "Configuration", d: "Every option, event, and metric.", href: "/docs/reference" },
+  { icon: Activity, t: "OpenTelemetry", d: "Configure bounded OTLP/HTTP JSON or protobuf metadata.", href: "/docs/opentelemetry" },
+  { icon: LockKeyhole, t: "Authentication & OAuth", d: "Understand dashboard keys, MCP OAuth, and rate-limit boundaries.", href: "/docs/authentication" },
+  { icon: Activity, t: "MCP protocol support", d: "See the 2026-07-28 compatibility boundary, legacy support, and transport coverage.", href: "/docs/protocol" },
+];
 
-      <DocSection title="Install">
+export default function DocsPage() {
+  return (
+    <DocsShell active="/docs">
+      <DocTitle eyebrow="Docs">Get started with TrackMCP</DocTitle>
+      <DocLead>
+        TrackMCP is the observability layer for MCP servers. Add it at the server
+        boundary, keep your tools unchanged, and turn protocol traffic into usage,
+        reliability, and outcome signals.
+      </DocLead>
+      <DocSection id="quickstart" title="Quickstart">
         <Para>
-          Python uses the package manager and a workspace connection key. The TrackMCP
-          CLI currently bootstraps the TypeScript SDK; for Python, create or copy a key
-          from your authenticated <a href="/dashboard" className="font-medium text-brand-strong underline">workspace dashboard</a> and keep it in the same environment that runs your server.
+          The fastest path is terminal-first: run <Inline>npx @trackmcp/cli init</Inline>.
+          It installs the SDK if needed, reuses an existing key, or opens the browser
+          approval flow only when no key is configured. After approval it writes the key
+          locally and prints the next server snippet. The npm package itself remains
+          intentionally silent and never opens a browser during installation.
+          The CLI and SDK are versioned independently: the current CLI is 0.1.15 and the
+          current TypeScript SDK is 0.1.28; the one-command setup always uses the latest
+          published CLI unless you intentionally pin a version. Source fixes are grouped
+          into reviewed release trains; a small dashboard or documentation change does
+          not consume an npm or PyPI version. Package publication is reserved for a
+          coherent SDK/CLI/Python milestone, with clean consumer and provenance checks,
+          while urgent security or production fixes may be released independently.
         </Para>
-        <Code>{`python3 -m pip install trackmcp
-# or: uv add trackmcp / poetry add trackmcp`}</Code>
+        <Code eventName="install_command_copied" eventProperties={{ language: "shell", package: "@trackmcp/cli" }}>{`# TypeScript / Node.js (one command)
+npx @trackmcp/cli init
+# Remote setup: npx @trackmcp/cli init --no-browser
+# Restricted environment: npx @trackmcp/cli init --no-install
+# Diagnostics: npx @trackmcp/cli doctor
+# Manual fallback: open /signup on this documentation origin`}</Code>
         <Para>
-          That installs the current MCP SDK, which is 2.x. If your own server code still
-          imports <Inline>FastMCP</Inline> from the 1.x line, install the extra, which pins
-          the SDK below 2: <Inline>{`python3 -m pip install "trackmcp[fastmcp]"`}</Inline>.
-          The snippet below is the 2.x shape, because that is what a plain install gives you.
+          The command above is the TypeScript/Node.js activation path. Next, add the
+          wrapper that matches the language of your server.
         </Para>
-        <Code>{`trackmcp init
-# SSH or CI:
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-faint">TypeScript / Node.js wrapper</p>
+        <Code>{`import { withTrackMCP } from "@trackmcp/sdk";
+import { server } from "./mcp";
+
+export default withTrackMCP(server, {
+  apiKey: process.env.TRACKMCP_KEY,
+  service: "acme-mcp-server",
+  environment: "production",
+  server_version: "2026.10.26", // bounded release metadata (optional)
+  sdk_version: "0.1.28",         // reviewed SDK release metadata (optional)
+  deployment_id: "deploy-42",    // bounded release metadata (optional)
+});`}</Code>
+        <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-[0.08em] text-faint">Python activation and wrapper</p>
+        <Code>{`# Python
+python3 -m pip install trackmcp
+trackmcp init
+# Remote or CI setup:
 trackmcp init --no-browser
 # Diagnostics:
-trackmcp doctor`}</Code>
-      </DocSection>
+trackmcp doctor
 
-      <DocSection title="Wrap your server">
-        <Para>
-          Wrap your existing server with <Inline>with_trackmcp</Inline> and pass your
-          API key. Your tools stay exactly as they are.
-        </Para>
-        <Code>{`import os
-from mcp.server.mcpserver import MCPServer
+import os
+from mcp.server.fastmcp import FastMCP
 from trackmcp import with_trackmcp
 
-server = MCPServer("acme-mcp-server")
-
-@server.tool()
-def add(a: int, b: int) -> int:
-    """Add two numbers."""
-    return a + b
-
+server = FastMCP("acme-mcp-server")
 app = with_trackmcp(
     server,
     api_key=os.environ["TRACKMCP_KEY"],
     service="acme-mcp-server",
     environment="production",
-    transport="stdio",  # state the transport your server actually uses
-)
-app.run()`}</Code>
-        <Para>
-          On the 1.x line the same server is spelled <Inline>FastMCP</Inline>: import it with{" "}
-          <Inline>{`from mcp.server.fastmcp import FastMCP`}</Inline> and construct{" "}
-          <Inline>{`FastMCP("acme-mcp-server")`}</Inline>. That import only works when the
-          installed SDK is below 2, which is what <Inline>trackmcp[fastmcp]</Inline> pins.
-          With a plain <Inline>pip install trackmcp</Inline> it raises{" "}
-          <Inline>ModuleNotFoundError</Inline>, because 2.x renamed the class to{" "}
-          <Inline>MCPServer</Inline>.
-        </Para>
-      </DocSection>
-
-      <DocSection title="Coverage boundary">
-        <Para>
-          This is server-side instrumentation. It observes supported MCP requests
-          reaching the wrapped server; it does not inspect a host application&apos;s private
-          model turns or instrument Python MCP client transports. Set{" "}
-          <Inline>transport</Inline> when your application knows it
-          (<Inline>stdio</Inline>, <Inline>streamable_http</Inline>,{" "}
-          <Inline>sse</Inline>, or <Inline>custom</Inline>). When omitted, transport is
-          recorded as unknown instead of guessed.
-        </Para>
-      </DocSection>
-
-      <DocSection id="oauth-outcome-observer" title="Bounded OAuth outcome observation">
-        <Para>
-          When your application owns MCP authorization, record only the final
-          HTTP outcome with <Inline>record_authorization_outcome</Inline>. It
-          accepts <Inline>401</Inline> and <Inline>403</Inline> only and emits
-          metadata-only <Inline>unauthorized</Inline> or <Inline>forbidden</Inline>
-          evidence.
-        </Para>
-        <Code>{`client.record_authorization_outcome(
-    "tools/call", response.status_code, session_id=session_id
 )`}</Code>
         <Para>
-          The helper never accepts bearer tokens, challenge headers, provider
-          text, or authorization URLs. OAuth discovery, PKCE, consent, token
-          exchange, refresh, and revocation remain caller-owned.
+          Python follows the same terminal-first activation path through <Inline>trackmcp init</Inline>; do not paste the TypeScript wrapper into a Python server.
+          The SDK and CLI remain separate packages: install the Python package with your
+          package manager, then use the printed key in the process that runs your server.
+        </Para>
+        <Para>
+          Release labels are metadata only; they do not identify a customer or assert deployment health.
+        </Para>
+        <Para>
+          That&apos;s the whole setup. The wrapper observes the MCP protocol layer and
+          tool calls without changing your tool implementations. Errors returned
+          inside a successful <Inline>200 OK</Inline> are preserved in the captured
+          result.
+        </Para>
+        <Para>
+          When <Inline>npx</Inline> asks to download the CLI, confirm the prompt or use{" "}
+          <Inline>npx --yes @trackmcp/cli init</Inline> in automation. After the browser
+          approval, restart the server and make one real tool call; a successful key
+          exchange alone does not create dashboard telemetry.
         </Para>
       </DocSection>
 
-      <DocSection title="Options">
+      <div className="mb-8 rounded-xl border border-brand/20 bg-brand-soft/35 px-4 py-3 text-sm leading-relaxed text-body">
+        TrackMCP observes what your MCP server sees: clients, tools, protocol events,
+        redacted payloads, latency, errors, and explicit workflow outcomes. It does not
+        see a host&apos;s private model turn unless you add a separate client-side integration.
+      </div>
+
+      <DocSection id="how-it-works" title="How TrackMCP works">
         <Para>
-          Only <Inline>api_key</Inline> is required. See the full{" "}
-          <a href="/docs/reference" className="font-medium text-brand-strong underline">
-            configuration reference
-          </a>{" "}
-          for defaults.
+          MCP clients first initialize a connection and discover the server catalog.
+          They then call tools, receive results, and may retry or stop. TrackMCP
+          observes this lifecycle at the server boundary and sends small batched
+          telemetry events to your workspace.
         </Para>
-        <Code>{`with_trackmcp(
-    server,
-    api_key=os.environ["TRACKMCP_KEY"],
-    service="acme-mcp-server",
-    environment="production",
-    sample_rate=1.0,                 # 0–1, fraction of calls captured
-    payload_mode="redacted",        # metadata | redacted | full (all are bounded)
-    redact=["args.password", "args.token"],  # never leaves your process
-    redact_keys=["customer_id"],
-    max_payload_bytes=32768,         # final serialized payload budget
-    transport="streamable_http",     # stdio | streamable_http | sse | custom
-    server_version="2026.10.26",      # bounded release metadata (optional)
-    sdk_version="0.1.21",             # bounded release metadata (optional)
-    deployment_id="deploy-42",        # bounded release metadata (optional)
-    endpoint="https://trackmcp.com/api/v1/ingest",  # compatible ingest endpoint override
-)`}</Code>
-        <Para>
-          Release labels are metadata only. They do not identify a customer or
-          assert deployment health.
-        </Para>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            ["1", "Observe", "Capture protocol methods, tool calls, sessions, clients, and errors."],
+            ["2", "Protect", "Redact sensitive paths in your process before telemetry leaves your server."],
+            ["3", "Explain", "Group events into traces and actionable signals in the dashboard."],
+          ].map(([number, title, body]) => (
+            <div key={title} className="rounded-xl border border-line bg-white p-4">
+              <span className="font-mono text-xs text-brand">{number}</span>
+              <h3 className="mt-3 text-sm font-semibold text-ink">{title}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted">{body}</p>
+            </div>
+          ))}
+        </div>
       </DocSection>
 
-      <DocSection title="Redacting sensitive fields">
+      <DocSection title="Choose your integration">
         <Para>
-          Redaction runs locally before anything is sent. The default{" "}
-          <Inline>redacted</Inline> mode recursively removes common sensitive keys,
-          scrubs binary/base64 resources, and bounds depth, breadth, strings, and bytes.
-          Use <Inline>metadata</Inline> when arguments and results must not be captured;{" "}
-          <Inline>full</Inline> is opt-in but remains bounded.
+          Use the SDK that matches the language of the process hosting your MCP
+          server. The wrapper is additive: it records telemetry without changing
+          tool definitions or the responses your clients receive.
         </Para>
-        <Code>{`redact=["args.email", "args.api_key", "result.raw_response"]
-redact_keys=["customer_id"]
-redact_event=lambda event: event  # return None to drop an event
-
-# Truncations use a marker such as:
-#{"__trackmcp_truncated": True, "reason": "max_payload_bytes", "original_type": "object"}`}</Code>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link href="/docs/typescript" className="rounded-xl border border-line bg-white p-4 hover:border-line-strong">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink"><Terminal size={16} className="text-brand" /> TypeScript / Node.js</span>
+            <p className="mt-2 text-xs leading-relaxed text-muted">For MCP servers running in Node.js. Install the published npm package and wrap your server.</p>
+          </Link>
+          <Link href="/docs/python" className="rounded-xl border border-line bg-white p-4 hover:border-line-strong">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink"><Braces size={16} className="text-brand" /> Python</span>
+            <p className="mt-2 text-xs leading-relaxed text-muted">For Python MCP servers. Install the published package and wrap your server object.</p>
+          </Link>
+          <Link href="/docs/go" className="rounded-xl border border-line bg-white p-4 hover:border-line-strong">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink"><Code2 size={16} className="text-brand" /> Go</span>
+            <p className="mt-2 text-xs leading-relaxed text-muted">Use the reviewed source package at the middleware or transport boundary.</p>
+          </Link>
+          <Link href="/docs/dotnet" className="rounded-xl border border-line bg-white p-4 hover:border-line-strong">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink"><Code2 size={16} className="text-brand" /> .NET</span>
+            <p className="mt-2 text-xs leading-relaxed text-muted">Reference the reviewed project from an ASP.NET or .NET MCP server.</p>
+          </Link>
+          <Link href="/docs/opentelemetry" className="rounded-xl border border-line bg-white p-4 hover:border-line-strong">
+            <span className="flex items-center gap-2 text-sm font-medium text-ink"><Activity size={16} className="text-brand" /> OpenTelemetry</span>
+            <p className="mt-2 text-xs leading-relaxed text-muted">Use the bounded OTLP/HTTP JSON receiver when your collector is already in place.</p>
+          </Link>
+        </div>
       </DocSection>
 
-      <DocSection title="Failure and queue behavior">
+      <DocSection id="verify-data" title="Verify your first event">
         <Para>
-          A hook exception drops only that event. Delivery failures are retried from a
-          bounded queue of 500 events or 2 MiB; oldest queued events are dropped when
-          those limits are reached. Telemetry is fail-open and never blocks tool execution.
+          After starting the instrumented server, make one real tool call from your
+          MCP client. Return to the dashboard and choose Check for server activity. A successful
+          connection shows an event, a session, the discovered catalog, and the
+          client name when the client provides one.
         </Para>
+        <div className="rounded-xl border border-brand/20 bg-brand-soft/40 p-4">
+          <p className="flex items-center gap-2 text-sm font-medium text-ink"><Check size={16} className="text-brand" /> What success looks like</p>
+          <p className="mt-2 text-sm leading-relaxed text-body">The dashboard changes from the sample workspace to your live workspace. If it does not, check that the key belongs to this workspace, the server can reach the ingest URL, and the process has made a tool call.</p>
+        </div>
       </DocSection>
 
-      <DocSection id="transport-failures" title="Transport disconnects and exits">
-        <Para>
-          A process exit or stream disconnect can happen outside an MCP request. If your
-          server owns that lifecycle callback, record the bounded failure without passing
-          exception text or transport details into telemetry. This is optional and remains
-          fail-open.
-        </Para>
-        <Code>{`# Call from your process/transport shutdown or error callback.
-app.trackmcp.record_transport_failure("transport_closed")
-# For an unexpected transport crash:
-app.trackmcp.record_transport_failure("transport_error")`}</Code>
-        <Para>
-          The helper emits metadata-only session evidence with a fixed failure category;
-          arbitrary labels, URLs, headers, credentials, and payloads are rejected or
-          omitted. It complements the wrapper&apos;s initialize/shutdown observations and
-          does not instrument Python MCP client transports.
-        </Para>
+      <DocSection title="Privacy and failure behavior">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-line bg-white p-4"><ShieldCheck size={18} className="text-brand" /><h3 className="mt-3 text-sm font-semibold text-ink">Redaction happens locally</h3><p className="mt-1.5 text-xs leading-relaxed text-muted">Payloads default to bounded redacted mode. Use metadata mode to omit arguments/results, or configure explicit rules before the batch leaves your process.</p></div>
+          <div className="rounded-xl border border-line bg-white p-4"><Plug size={18} className="text-brand" /><h3 className="mt-3 text-sm font-semibold text-ink">Telemetry is fail-open</h3><p className="mt-1.5 text-xs leading-relaxed text-muted">If TrackMCP is unavailable, the SDK requeues telemetry and does not block the MCP call.</p></div>
+        </div>
       </DocSection>
 
-      <DocSection id="protocol-results" title="Protocol result metadata">
-        <Para>
-          The server wrapper records bounded MCP result discriminators for protocol
-          responses such as <Inline>input_required</Inline> and <Inline>task</Inline>.
-          It keeps only the result type and capped request/response counts; task
-          handles, prompts, submitted values, and result bodies never leave the
-          process. This is metadata for dashboard filtering, not a copy of the
-          protocol response.
-        </Para>
-        <Code>{`# No extra call is required. Middleware observes the response:
-{
-  "resultType": "input_required",
-  "inputRequests": [...],
-  "inputResponses": [...]
-}
-
-# TrackMCP emits only:
-{
-  "result_type": "input_required",
-  "input_request_count": 1,
-  "input_response_count": 1
-}`}</Code>
-        <Para>
-          Completion responses use the same boundary and retain only bounded value
-          counts, totals, and the <Inline>has_more</Inline> flag. Use the{" "}
-          <a href="/docs/reference" className="font-medium text-brand-strong underline">
-            configuration reference
-          </a>{" "}
-          for the full privacy and payload limits.
-        </Para>
+      <DocSection id="troubleshooting" title="Troubleshooting">
+        <div className="space-y-3">
+          {[
+            ["No data appears", "Confirm TRACKMCP_KEY is set in the same process that runs the MCP server, then make a fresh tool call."],
+            ["Invalid or revoked API key", "Generate a new key in the signed-in workspace and restart the server after updating the environment."],
+            ["The install command fails", "Use Node.js 18 or newer for TypeScript, or Python 3.9 or newer for Python. Confirm the package name exactly."],
+          ].map(([title, body]) => <div key={title} className="rounded-xl border border-line bg-white p-4"><h3 className="text-sm font-medium text-ink">{title}</h3><p className="mt-1 text-sm leading-relaxed text-muted">{body}</p></div>)}
+        </div>
       </DocSection>
 
-      <DocSection id="account-identity" title="Optional account identity">
-        <Para>
-          If your application has already verified a tenant or account claim, pass{" "}
-          <Inline>account_id_resolver</Inline>. TrackMCP hashes the bounded result locally
-          before storage and labels failures as unresolved; it never parses bearer tokens or
-          infers identity from MCP client metadata.
-        </Para>
-        <Code>{`with_trackmcp(
-    server,
-    api_key=os.environ["TRACKMCP_KEY"],
-    account_id_resolver=lambda context: context.get("tenant_id"),
-)
-
-# Return only a verified, stable tenant/account handle.
-# Never return emails, tokens, URLs, prompts, completions, or raw user IDs.`}</Code>
-      </DocSection>
-
-      <DocSection title="Optional correlation">
-        <Para>
-          Correlation is off by default and never changes MCP schemas. External mode accepts a
-          synchronous resolver for bounded request metadata and stores only a validated anonymized
-          opaque handle. Issued mode is exposed for TypeScript/Python contract parity, but the
-          current Python middleware reports missing because it cannot safely rewrite and strip tool
-          schemas through a stable official SDK seam.
-        </Para>
-        <Code>{`correlation_mode="external",
-correlation_resolver=lambda context: anonymized_job_handle(context),
-
-# Never return emails, tokens, URLs, raw user IDs, prompts,
-# completions, or private reasoning.`}</Code>
-      </DocSection>
-
-      <DocSection title="Explicit workflow outcomes">
-        <Para>
-          Workflow completion is an application-emitted signal. It is separate from a
-          successful tool response and does not tell TrackMCP whether an answer was
-          correct.
-        </Para>
-        <Code>{`app.trackmcp.workflow(
-    "issue_resolution", "completed", {"issue_type": "bug"}
-)`}</Code>
-        <Para>
-          Use the authenticated <a href="/dashboard" className="font-medium text-brand-strong underline">dashboard trace explorer</a> for ordered server-boundary events, or see the <a href="/docs/api" className="font-medium text-brand-strong underline">API reference</a> for the bounded trace response.
-        </Para>
-      </DocSection>
-
-      <DocSection title="Intent and missing capabilities">
-        <Para>
-          Intent is explicit bounded context, never an inference. A safe context value
-          is labeled <Inline>context_parameter</Inline>; an <Inline>intent_fallback</Inline>
-          callback for schema-blind clients is labeled <Inline>fallback</Inline>.
-          Applications may submit externally supplied context with{" "}
-          <Inline>intent_source=&quot;external_callback&quot;</Inline>. Missing or unsafe values
-          are labeled <Inline>missing</Inline>. The Python middleware does not rewrite
-          tool schemas and leaves handler arguments unchanged.
-        </Para>
-        <Code>{`app.trackmcp.report_missing("bulk_export", "Export all matching records")
-# The event is custom with mcp_method="trackmcp_report_missing".
-# It retains correlation provenance and the normal privacy limits.`}</Code>
-      </DocSection>
-
-      <DocSection title="Custom events">
-        <Para>Emit a named event from anywhere in your code.</Para>
-        <Code>{`from trackmcp import track
-
-track("checkout_completed", {"amount": 4900, "plan": "pro"})`}</Code>
+      <DocSection title="Explore">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {cards.map((c) => (
+            <Link
+              key={c.href}
+              href={c.href}
+              className="group flex items-start gap-3.5 rounded-xl border border-line bg-white p-4 transition-colors hover:border-line-strong"
+            >
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-paper">
+                <c.icon size={17} className="text-brand" />
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-1 text-[14.5px] font-medium text-ink">
+                  {c.t}
+                  <ArrowRight size={13} className="text-faint transition-transform group-hover:translate-x-0.5" />
+                </span>
+                <span className="mt-0.5 block text-[13px] leading-relaxed text-muted">{c.d}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
       </DocSection>
     </DocsShell>
   );
