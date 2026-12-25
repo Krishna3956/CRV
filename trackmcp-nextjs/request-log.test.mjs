@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import test from "node:test";
+import { routeOf } from "./request-log.mjs";
+
+async function withServer(run) {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(204, { "content-type": "text/plain" });
+    response.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    await run(port);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function captureStdout() {
+  const lines = [];
+  const original = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    lines.push(typeof chunk === "string" ? chunk : chunk.toString());
+    return true;
+  };
+  return {
+    lines,
+    restore() {
+      process.stdout.write = original;
+    },
+  };
+}
+
+test("a request writes one line with method, route, status and memory deltas", async () => {
+  const captured = captureStdout();
+  try {
+    await withServer(async (port) => {
+      await new Promise((resolve, reject) => {
+        const request = http.request({ host: "127.0.0.1", port, path: "/api/health?token=secret#frag" }, (response) => {
+          response.resume();
+          response.on("end", resolve);
+        });
+        request.on("error", reject);
+        request.end();
+      });
+    });
+  } finally {
+    captured.restore();
+  }
+
+  const entries = captured.lines
+    .flatMap((line) => line.split("\n"))
+    .filter((line) => line.trim().startsWith("{"))
+    .map((line) => JSON.parse(line));
+
+  assert.equal(entries.length, 1, "exactly one line per request");
+  const [entry] = entries;
+  assert.equal(entry.m, "GET");
+  assert.equal(entry.p, "/api/health", "the query string is not logged");
+  assert.equal(entry.s, 204);
+  for (const key of ["rss", "heap", "ab", "drss", "dheap", "dab"]) {
+    assert.equal(typeof entry[key], "number", `${key} must be a number`);
+  }
+  assert.ok(Number.isInteger(entry.ms) && entry.ms >= 0);
+  assert.equal(JSON.stringify(entry).includes("secret"), false, "no query value in the line");
+  assert.deepEqual(Object.keys(entry).sort(), ["ab", "dab", "dheap", "drss", "heap", "m", "ms", "p", "rss", "s", "t"]);
+});
+
+test("routeOf strips the query, keeps the path, and caps its length", () => {
+  assert.equal(routeOf("/api/v1/events?key=abc"), "/api/v1/events");
+  assert.equal(routeOf("/"), "/");
+  assert.equal(routeOf(""), "/");
+  assert.equal(routeOf(undefined), "/");
+  assert.equal(routeOf("/" + "a".repeat(500)).length, 200);
+});

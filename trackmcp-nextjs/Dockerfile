@@ -62,6 +62,10 @@ COPY --from=builder /app/.next/standalone ./
 # Static assets and public files are NOT bundled into standalone by default
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+# Preloaded so every request logs one line with method, route, status and the
+# memory it allocated. The Next proxy matcher never sees /api/**, so this runs
+# one layer lower, at the http server.
+COPY --from=builder /app/request-log.mjs ./request-log.mjs
 
 # Next.js ISR writes its prerender cache and segment data under .next at runtime.
 # The standalone output is copied as root, so the non-root runtime user cannot
@@ -74,4 +78,4 @@ EXPOSE 8080
 # Force bind to 0.0.0.0: container runtimes auto-set HOSTNAME to the container's
 # own hostname, which would override the ENV above and make Next bind the wrong
 # interface (App Runner health checks then fail). Setting it inline wins.
-CMD ["sh", "-c", "HOSTNAME=0.0.0.0 PORT=${PORT:-8080} node server.js"]
+CMD ["sh", "-c", "HOSTNAME=0.0.0.0 PORT=${PORT:-8080} node --import ./request-log.mjs server.js"]

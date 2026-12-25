@@ -58,10 +58,28 @@ export function routeCounts(): Record<string, number> {
   return Object.fromEntries(counts.entries());
 }
 
+/**
+ * The preload (request-log.mjs) sees every request, including /api/** routes the
+ * proxy matcher never reaches, and publishes its own per-route growth on a
+ * global. Merge it with whatever the handlers recorded here so the endpoint
+ * reports the whole surface rather than the two routes that call recordRoute.
+ */
+type PreloadGrowth = Map<string, { array_buffers?: number; rss?: number }>;
+
 export function routeMemoryGrowth(): Record<string, { array_buffers_mb: number; rss_mb: number }> {
   const out: Record<string, { array_buffers_mb: number; rss_mb: number }> = {};
   for (const [route, value] of growth.entries()) {
     out[route] = { array_buffers_mb: megabytes(value.array_buffers), rss_mb: megabytes(value.rss) };
+  }
+  const preload = (globalThis as { [key: symbol]: unknown })[Symbol.for("trackmcp.routeMemory")];
+  if (preload instanceof Map) {
+    for (const [route, value] of (preload as PreloadGrowth).entries()) {
+      const previous = out[route] ?? { array_buffers_mb: 0, rss_mb: 0 };
+      out[route] = {
+        array_buffers_mb: previous.array_buffers_mb + megabytes(Number(value?.array_buffers ?? 0)),
+        rss_mb: previous.rss_mb + megabytes(Number(value?.rss ?? 0)),
+      };
+    }
   }
   return out;
 }
