@@ -220,6 +220,18 @@ app.trackmcp.record_transport_failure("transport_error")`}</Code>
         </Para>
       </DocSection>
 
+      <DocSection id="local-spool" title="Undelivered events on disk">
+        <Para>
+          To survive a crash or an outage, the SDK keeps a bounded local spool of events it
+          has not delivered yet, in <Inline>$TRACKMCP_SPOOL_DIR</Inline> or{" "}
+          <Inline>~/.trackmcp</Inline>. The directory is created <Inline>0700</Inline> and the
+          file <Inline>0600</Inline>, it is capped like the in-memory queue, and it holds only
+          what your payload policy already allows - metadata in the default mode. Turn it off
+          with <Inline>spool=False</Inline>, or choose the file with{" "}
+          <Inline>spool_path</Inline>.
+        </Para>
+      </DocSection>
+
       <DocSection id="account-identity" title="Optional account identity">
         <Para>
           If your application has already verified a tenant or account claim, pass{" "}
