@@ -43,6 +43,35 @@ function CodeBlock({ code, language }: { code: string; language?: string }) {
   );
 }
 
+const ALERT_STYLES: Record<string, { label: string; box: string; title: string }> = {
+  NOTE: { label: "Note", box: "border-sky-300 bg-sky-50 text-sky-950", title: "text-sky-800" },
+  TIP: { label: "Tip", box: "border-emerald-300 bg-emerald-50 text-emerald-950", title: "text-emerald-800" },
+  IMPORTANT: { label: "Important", box: "border-violet-300 bg-violet-50 text-violet-950", title: "text-violet-800" },
+  WARNING: { label: "Warning", box: "border-amber-300 bg-amber-50 text-amber-950", title: "text-amber-800" },
+  CAUTION: { label: "Caution", box: "border-red-300 bg-red-50 text-red-950", title: "text-red-800" },
+};
+
+/**
+ * GitHub READMEs mark callouts as blockquote alerts:
+ *   > [!IMPORTANT]
+ *   > text
+ * Without this, the canonical MCP servers page showed "> [!IMPORTANT]" as
+ * literal text at the top of the README, which is the first thing a visitor saw.
+ */
+function AlertBlock({ kind, lines }: { kind: string; lines: string[] }) {
+  const style = ALERT_STYLES[kind] ?? ALERT_STYLES.NOTE;
+  return (
+    <div className={`my-4 rounded-lg border-l-4 px-4 py-3 ${style.box}`}>
+      <p className={`mb-1 text-[12px] font-semibold uppercase tracking-wide ${style.title}`}>{style.label}</p>
+      {lines.filter(Boolean).map((text, index) => (
+        <p key={index} className="text-[14px] leading-relaxed">
+          {renderInline(text)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function renderInline(text: string): ReactNode[] {
   const linkRegex = /\[([^\]]*)\]\(([^)]+)\)/g;
   const parts: ReactNode[] = [];
@@ -135,6 +164,40 @@ export function MarkdownRenderer({ content, githubUrl }: { content: string; gith
 
   while (i < lines.length) {
     const line = lines[i];
+
+    // GitHub alert: "> [!TYPE]" followed by quoted lines.
+    const alertMatch = line.match(/^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i);
+    if (alertMatch) {
+      const kind = alertMatch[1].toUpperCase();
+      const body: string[] = [];
+      if (alertMatch[2].trim()) body.push(alertMatch[2].trim());
+      i++;
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        const quoted = lines[i].replace(/^\s*>\s?/, "").trim();
+        if (quoted) body.push(quoted);
+        i++;
+      }
+      els.push(<AlertBlock key={`alert-${els.length}`} kind={kind} lines={body} />);
+      continue;
+    }
+
+    // Any other blockquote renders as a quote rather than raw ">" text.
+    if (/^\s*>/.test(line)) {
+      const body: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        const quoted = lines[i].replace(/^\s*>\s?/, "").trim();
+        if (quoted) body.push(quoted);
+        i++;
+      }
+      els.push(
+        <blockquote key={`quote-${els.length}`} className="my-3 border-l-2 border-line-strong pl-4 text-[14px] leading-relaxed text-muted">
+          {body.map((text, index) => (
+            <p key={index}>{renderInline(text)}</p>
+          ))}
+        </blockquote>
+      );
+      continue;
+    }
 
     if (line.trim().startsWith("```")) {
       const language = line.trim().slice(3).trim();
