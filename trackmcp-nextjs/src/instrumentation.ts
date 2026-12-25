@@ -14,8 +14,9 @@
  * process - and it survives on this instance size.
  */
 const SAMPLE_INTERVAL_BYTES = 32768;
-const TRIGGER_RATIO = 0.7;
+const TRIGGER_RATIO = 0.6;
 const TOP_SITES = 20;
+const CHECK_INTERVAL_MS = 5_000;
 
 type CallFrame = { functionName?: string; url?: string; lineNumber?: number; columnNumber?: number };
 type SamplingNode = { callFrame?: CallFrame; selfSize?: number; children?: SamplingNode[] };
@@ -38,25 +39,50 @@ function summarize(root: SamplingNode): Array<{ site: string; self_mb: number }>
 }
 
 export function register(): void {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  if (process.env.TRACKMCP_HEAP_PROFILE === "false") return;
+  const runtime = process.env.NEXT_RUNTIME;
+  if (runtime !== "nodejs") {
+    // Silence here cost us a night: the profiler was deployed, never fired, and
+    // there was no way to tell a missing trigger from a profiler that never
+    // started. Every early return and every failure now says so in the log.
+    console.warn("TrackMCP heap profiler skipped", JSON.stringify({ reason: "not the nodejs runtime", NEXT_RUNTIME: runtime ?? null }));
+    return;
+  }
+  if (process.env.TRACKMCP_HEAP_PROFILE === "false") {
+    console.warn("TrackMCP heap profiler skipped", JSON.stringify({ reason: "TRACKMCP_HEAP_PROFILE=false" }));
+    return;
+  }
   void (async () => {
     try {
       const inspector = await import("node:inspector");
       const v8 = await import("node:v8");
       const session = new inspector.Session();
       session.connect();
-      await new Promise<void>((resolve) => session.post("HeapProfiler.enable", () => resolve()));
-      await new Promise<void>((resolve) =>
-        session.post("HeapProfiler.startSampling", { samplingInterval: SAMPLE_INTERVAL_BYTES }, () => resolve()),
+      await new Promise<void>((resolve, reject) =>
+        session.post("HeapProfiler.enable", (error: Error | null) => (error ? reject(error) : resolve())),
+      );
+      await new Promise<void>((resolve, reject) =>
+        session.post("HeapProfiler.startSampling", { samplingInterval: SAMPLE_INTERVAL_BYTES }, (error: Error | null) =>
+          error ? reject(error) : resolve(),
+        ),
+      );
+      const limit = v8.getHeapStatistics().heap_size_limit;
+      console.warn(
+        "TrackMCP heap profiler armed",
+        JSON.stringify({
+          sampling_interval_bytes: SAMPLE_INTERVAL_BYTES,
+          trigger_ratio: TRIGGER_RATIO,
+          trigger_mb: Math.round((limit * TRIGGER_RATIO) / (1024 * 1024)),
+          heap_limit_mb: Math.round(limit / (1024 * 1024)),
+          check_interval_ms: CHECK_INTERVAL_MS,
+        }),
       );
       let reported = false;
       const timer = setInterval(() => {
         if (reported) return;
         try {
           const used = process.memoryUsage().heapUsed;
-          const limit = v8.getHeapStatistics().heap_size_limit;
-          if (!limit || used < limit * TRIGGER_RATIO) return;
+          const currentLimit = v8.getHeapStatistics().heap_size_limit;
+          if (!currentLimit || used < currentLimit * TRIGGER_RATIO) return;
           reported = true;
           session.post("HeapProfiler.stopSampling", (error: Error | null, result?: { profile?: { head?: SamplingNode } }) => {
             if (error) {
@@ -67,18 +93,21 @@ export function register(): void {
             const sites = head ? summarize(head) : [];
             console.warn(
               "TrackMCP heap profile at trigger",
-              JSON.stringify({ heap_used_mb: Math.round(used / (1024 * 1024)), heap_limit_mb: Math.round(limit / (1024 * 1024)), sites }),
+              JSON.stringify({ heap_used_mb: Math.round(used / (1024 * 1024)), heap_limit_mb: Math.round(currentLimit / (1024 * 1024)), sites }),
             );
             clearInterval(timer);
             session.disconnect();
           });
-        } catch {
-          // Profiling must never affect serving.
+        } catch (error) {
+          console.warn("TrackMCP heap profile check failed", { message: error instanceof Error ? error.message : String(error) });
         }
-      }, 10_000);
+      }, CHECK_INTERVAL_MS);
       if (typeof timer.unref === "function") timer.unref();
-    } catch {
-      // No inspector, no profiler; serving continues.
+    } catch (error) {
+      console.warn(
+        "TrackMCP heap profiler failed to start",
+        JSON.stringify({ message: error instanceof Error ? error.message : String(error), NEXT_RUNTIME: runtime ?? null }),
+      );
     }
   })();
 }
