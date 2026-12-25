@@ -244,6 +244,8 @@ export declare class TrackMCPClient {
     private spoolFile;
     /** Persist the undelivered queue so the next run can deliver it. */
     persistQueue(): number;
+    /** Drop the spool once its events are delivered. */
+    clearSpool(): void;
     /** Deliver what a previous run could not. */
     private recoverSpool;
     track(name: string, payload?: Record<string, unknown>): void;
