@@ -64,7 +64,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
   const loadAccount = useCallback(async (workspaceId?: string): Promise<Account> => {
     const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
     const response = await apiFetch(`/api/v1/account/workspace${query}`, { cache: "no-store" });
-    const body = await readApiJson<Account>(response, "Could not load your workspace.");
+    const body = await readApiJson<Account & { error?: string }>(response, "Could not load your workspace.");
     if (!response.ok) {
       const error = new Error(body.error || "Could not load your workspace.") as Error & { status?: number };
       error.status = response.status;
@@ -81,7 +81,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
       const rangeQuery = custom ? `from=${custom[1]}&to=${custom[2]}` : `days=${encodeURIComponent(days)}`;
       const scope = workspaceId ? `&workspace_id=${encodeURIComponent(workspaceId)}` : "";
       const response = await apiFetch(`/api/v1/analytics?${rangeQuery}${scope}`, { cache: "no-store" });
-      const body = await readApiJson<Analytics>(response, "Could not load analytics.");
+      const body = await readApiJson<Analytics & { error?: string }>(response, "Could not load analytics.");
       if (!response.ok) {
         trackActivationEvent("first_event_check_result", {
           result: response.status === 401 || response.status === 403 ? "unauthorized" : "retryable_error",
@@ -101,7 +101,7 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
     const rangeQuery = custom ? `from=${custom[1]}&to=${custom[2]}` : `days=${encodeURIComponent(days)}`;
     const scope = workspaceId ? `&workspace_id=${encodeURIComponent(workspaceId)}` : "";
     const response = await apiFetch(`/api/v1/tool-quality?${rangeQuery}${scope}`, { cache: "no-store" });
-    const body = await readApiJson<{ [key: string]: unknown }>(response, "Could not load tool-quality analytics.");
+    const body = await readApiJson<ToolQualityResponse & { error?: string }>(response, "Could not load tool-quality analytics.");
     if (!response.ok) throw new Error(body.error || "Could not load tool-quality analytics.");
     setToolQuality(body);
   }, []);
