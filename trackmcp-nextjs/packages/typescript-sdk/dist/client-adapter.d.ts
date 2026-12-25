@@ -60,6 +60,8 @@ export declare class TrackMCPClientAdapter {
         droppedEvents: number;
         hookErrors: number;
         privacyErrors: number;
+        recoveredEvents: number;
+        spooledEvents: number;
         queuedEvents: number;
         queuedBytes: number;
     };
