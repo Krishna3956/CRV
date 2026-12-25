@@ -105,7 +105,9 @@ function renderInline(text: string): ReactNode[] {
   if (lastIndex < text.length) parts.push(text.substring(lastIndex));
   if (parts.length === 0) parts.push(text);
 
-  // bold pass
+  // bold pass, then italic pass. READMEs use *italic* and _italic_ as much as
+  // **bold**, and a literal "*reference implementations*" on the canonical MCP
+  // servers page was the same class of bug as the alert syntax.
   const final: ReactNode[] = [];
   parts.forEach((part, idx) => {
     if (typeof part !== "string") {
@@ -118,17 +120,39 @@ function renderInline(text: string): ReactNode[] {
     let any = false;
     while ((b = boldRegex.exec(part)) !== null) {
       any = true;
-      if (b.index > last) final.push(part.substring(last, b.index));
+      if (b.index > last) final.push(...emphasis(part.substring(last, b.index), `${idx}-${b.index}`));
       final.push(<strong key={`b-${idx}-${b.index}`}>{b[1]}</strong>);
       last = b.index + b[0].length;
     }
     if (!any) {
-      if (part) final.push(part);
+      final.push(...emphasis(part, `${idx}`));
     } else if (last < part.length) {
-      final.push(part.substring(last));
+      final.push(...emphasis(part.substring(last), `${idx}-tail`));
     }
   });
   return final;
+}
+
+/* Italic pass for text that survived the bold split. Underscore emphasis only
+   counts at word boundaries, so snake_case identifiers and file names stay
+   literal. */
+function emphasis(text: string, keyBase: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  if (!text) return out;
+  const italicRegex =
+    /(^|[^*\w])\*(?!\s)([^*\n]*[^\s*])\*(?!\*)|(^|\s)_(?!\s)([^_\n]*[^\s_])_(?!\w)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = italicRegex.exec(text)) !== null) {
+    const lead = m[1] ?? m[3] ?? "";
+    const body = m[2] ?? m[4] ?? "";
+    const start = m.index + lead.length;
+    if (start > last) out.push(text.substring(last, start));
+    out.push(<em key={`em-${keyBase}-${start}`}>{body}</em>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.substring(last));
+  return out;
 }
 
 export function MarkdownRenderer({ content, githubUrl }: { content: string; githubUrl?: string }) {
