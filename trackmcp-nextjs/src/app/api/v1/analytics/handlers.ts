@@ -267,41 +267,6 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   // it contains no payloads and no identifiers other than the already hashed
   // resolver key. If the bounded scan is capped, the response explicitly
   // marks the classification as insufficient rather than inventing a trend.
-  // The new-versus-returning signal is an aggregate, not a row scan. Reading up
-  // to 100k event rows into the process to compute four numbers was what
-  // dominated this request's working set on a 1 vCPU instance; the database
-  // answers the same questions without moving a row, and the answer is exact
-  // rather than capped.
-  const historyRollup = await readHistoryRollup();
-  const historyFailed = historyRollup === null;
-  const historicalAccountFirstSeen = new Map<string, number>();
-  const previousPeriodAccounts = new Set<string>();
-  const growthBuckets = new Map<string, number>();
-  const previousPeriodCalls = historyRollup?.previous_tool_calls ?? 0;
-  const previousProtocolCounts = historyRollup?.previous_protocol_by_method ?? {};
-  if (historyRollup) {
-    for (const [key, iso] of Object.entries(historyRollup.first_seen ?? {})) {
-      const timestamp = Date.parse(iso);
-      if (Number.isFinite(timestamp)) historicalAccountFirstSeen.set(key, timestamp);
-    }
-    for (const key of historyRollup.previous_accounts ?? []) previousPeriodAccounts.add(key);
-    for (const [bucketKey, accounts] of Object.entries(historyRollup.current_week_accounts ?? {})) {
-      if (Number.isFinite(accounts)) growthBuckets.set(bucketKey, accounts);
-    }
-  }
-
-  // Snapshot rows are service-written and explicitly workspace-scoped by the
-  // additive catalog migration. If an operator has not applied that migration
-  // yet, preserve the current analytics response and expose a truthful status
-  // instead of turning the whole dashboard into a 500.
-  const catalogBeforeParam = url.searchParams.get("catalog_before");
-  const catalogBefore = decodeCatalogCursor(catalogBeforeParam, workspaceId);
-  const catalogQuery = supabase.from("trackmcp_catalog_versions")
-    .select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,previous_snapshot_id,complete,truncated,diff,discovered_at")
-    .eq("workspace_id", workspaceId).gte("discovered_at", since).order("discovered_at", { ascending: false });
-  if (catalogBefore) catalogQuery.lt("discovered_at", catalogBefore);
-  if (until) catalogQuery.lt("discovered_at", until);
-  const catalogVersionsResult = await catalogQuery.limit(101);
   const rawCatalogVersions: unknown[] = catalogVersionsResult.error ? [] : (catalogVersionsResult.data || []) as unknown[];
   const catalogHasMore = rawCatalogVersions.length > 100;
   const catalogPageRows = rawCatalogVersions.slice(0, 100);
@@ -813,6 +778,65 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const periodEndMs = Date.now();
   const periodLengthMs = Math.max(86_400_000, days * 86_400_000);
   const previousPeriodStartMs = periodStartMs - periodLengthMs;
+  // One aggregate instead of a 100k-row read: see the migration
+  // 20261225000000_analytics_history_rollup.sql. The result is bounded by the
+  // number of distinct accounts, not by the number of events.
+  const readHistoryRollup = async (): Promise<AnalyticsHistoryRollup | null> => {
+    const { data, error } = await supabase.rpc("trackmcp_analytics_history_rollup", {
+      p_workspace_id: workspaceId,
+      p_period_start: since,
+      p_period_end: until ?? new Date(periodEndMs).toISOString(),
+      p_previous_start: new Date(previousPeriodStartMs).toISOString(),
+      p_identity_version: TRACKMCP_ACCOUNT_IDENTITY_VERSION,
+    });
+    // A failed aggregate must never read as "no accounts": the classification is
+    // reported as unavailable instead of silently becoming zero.
+    if (error) return null;
+    const value = (data ?? null) as Partial<AnalyticsHistoryRollup> | null;
+    if (!value || typeof value !== "object") return null;
+    return {
+      first_seen: (value.first_seen ?? {}) as Record<string, string>,
+      previous_accounts: Array.isArray(value.previous_accounts) ? (value.previous_accounts as string[]) : [],
+      previous_tool_calls: typeof value.previous_tool_calls === "number" ? value.previous_tool_calls : 0,
+      current_week_accounts: (value.current_week_accounts ?? {}) as Record<string, number>,
+      previous_protocol_by_method: (value.previous_protocol_by_method ?? {}) as Record<string, number>,
+    };
+  };
+  // The new-versus-returning signal is an aggregate, not a row scan. Reading up
+  // to 100k event rows into the process to compute four numbers was what
+  // dominated this request's working set on a 1 vCPU instance; the database
+  // answers the same questions without moving a row, and the answer is exact
+  // rather than capped.
+  const historyRollup = await readHistoryRollup();
+  const historyFailed = historyRollup === null;
+  const historicalAccountFirstSeen = new Map<string, number>();
+  const previousPeriodAccounts = new Set<string>();
+  const growthBuckets = new Map<string, number>();
+  const previousPeriodCalls = historyRollup?.previous_tool_calls ?? 0;
+  const previousProtocolCounts = historyRollup?.previous_protocol_by_method ?? {};
+  if (historyRollup) {
+    for (const [key, iso] of Object.entries(historyRollup.first_seen ?? {})) {
+      const timestamp = Date.parse(iso);
+      if (Number.isFinite(timestamp)) historicalAccountFirstSeen.set(key, timestamp);
+    }
+    for (const key of historyRollup.previous_accounts ?? []) previousPeriodAccounts.add(key);
+    for (const [bucketKey, accounts] of Object.entries(historyRollup.current_week_accounts ?? {})) {
+      if (Number.isFinite(accounts)) growthBuckets.set(bucketKey, accounts);
+    }
+  }
+
+  // Snapshot rows are service-written and explicitly workspace-scoped by the
+  // additive catalog migration. If an operator has not applied that migration
+  // yet, preserve the current analytics response and expose a truthful status
+  // instead of turning the whole dashboard into a 500.
+  const catalogBeforeParam = url.searchParams.get("catalog_before");
+  const catalogBefore = decodeCatalogCursor(catalogBeforeParam, workspaceId);
+  const catalogQuery = supabase.from("trackmcp_catalog_versions")
+    .select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,previous_snapshot_id,complete,truncated,diff,discovered_at")
+    .eq("workspace_id", workspaceId).gte("discovered_at", since).order("discovered_at", { ascending: false });
+  if (catalogBefore) catalogQuery.lt("discovered_at", catalogBefore);
+  if (until) catalogQuery.lt("discovered_at", until);
+  const catalogVersionsResult = await catalogQuery.limit(101);
   const currentAccountActivity = new Map<string, { count: number; days: Set<string> }>();
   for (const event of events) {
     const key = accountIdentityKey(event);
