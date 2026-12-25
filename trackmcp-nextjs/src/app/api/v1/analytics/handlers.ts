@@ -822,30 +822,6 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     existing.days.add(event.started_at.slice(0, 10));
     currentAccountActivity.set(key, existing);
   }
-  const historicalAccountFirstSeen = new Map<string, number>();
-  const previousPeriodAccounts = new Set<string>();
-  const growthBuckets = new Map<string, Set<string>>();
-  for (const row of historyRows) {
-    const key = accountIdentityKey(row);
-    if (!key || typeof row.started_at !== "string") continue;
-    const timestamp = Date.parse(row.started_at);
-    if (!Number.isFinite(timestamp)) continue;
-    const existing = historicalAccountFirstSeen.get(key);
-    if (existing === undefined || timestamp < existing) historicalAccountFirstSeen.set(key, timestamp);
-    if (timestamp >= previousPeriodStartMs && timestamp < periodStartMs) previousPeriodAccounts.add(key);
-    if (timestamp >= periodStartMs && timestamp <= periodEndMs) {
-      const bucket = new Date(timestamp);
-      // Founder OS adoption is intentionally reported as a weekly signal.
-      // Week starts on Monday in UTC so the server result is stable for every
-      // viewer and does not silently depend on a browser's local timezone.
-      bucket.setUTCDate(bucket.getUTCDate() - ((bucket.getUTCDay() + 6) % 7));
-      bucket.setUTCHours(0, 0, 0, 0);
-      const bucketKey = bucket.toISOString().slice(0, 10);
-      const set = growthBuckets.get(bucketKey) || new Set<string>();
-      set.add(key);
-      growthBuckets.set(bucketKey, set);
-    }
-  }
   const currentAccountKeys = new Set(currentAccountActivity.keys());
   const newAccounts = historyFailed ? null : [...currentAccountKeys].filter((key) => {
     const firstSeen = historicalAccountFirstSeen.get(key);
