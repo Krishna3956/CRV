@@ -98,7 +98,10 @@ if (process.env.TRANSLATION_AUDIT_TRANSLATE === "true") {
 for (const check of checks) {
   if (check.status === 200 && check.switcher) continue;
   const retry = await request(`${check.path}?audit_retry=${Date.now()}`);
-  if (retry.response.status === 200 && retry.body.includes("Language: English")) {
+  const retrySwitcher = retry.body.includes("Language: English");
+  check.retryStatus = retry.response.status;
+  check.retrySwitcher = retrySwitcher;
+  if (retry.response.status === 200 && retrySwitcher) {
     check.status = retry.response.status;
     check.switcher = true;
     check.recoveredOnRetry = true;
@@ -107,7 +110,14 @@ for (const check of checks) {
 
 const report = { base, checks, endpoint };
 const failures = [
-  ...checks.filter((check) => check.status !== 200 || !check.switcher).map((check) => `${check.path} must return 200 with the language switcher`),
+  // Keep the observed status in the failure. The 25 Dec red deploy named the
+  // page but not what it answered, so the cause could only be guessed at.
+  ...checks
+    .filter((check) => check.status !== 200 || !check.switcher)
+    .map(
+      (check) =>
+        `${check.path} must return 200 with the language switcher (status ${check.status}, retry ${check.retryStatus ?? "not run"}${check.retryStatus === 200 && check.retrySwitcher === false ? ", retry body had no switcher" : ""})`,
+    ),
   ...(endpoint.rejectsUnsupportedLocale ? [] : ["/api/translation must reject unsupported locales with HTTP 400"]),
   ...(endpoint.providerProbePassed === undefined || endpoint.providerProbePassed ? [] : ["/api/translation provider probe must return Simplified Chinese with HTTP 200"]),
 ];
