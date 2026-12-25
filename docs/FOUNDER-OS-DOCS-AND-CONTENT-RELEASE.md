@@ -137,7 +137,7 @@ Before publishing a website/docs/blog change, the release owner records:
 
 - reviewed release SHA and deployment run;
 - pages and routes changed, including redirects and canonical metadata;
-- package versions shown in examples (`@trackmcp/sdk@0.1.28`,
+- package versions shown in examples (`@trackmcp/sdk@0.1.29`,
   `@trackmcp/cli@0.1.17`, and `trackmcp==0.1.21`); historical or unpublished
   evidence must be labeled explicitly;
 - command validation from a clean consumer where a command is new or changed;

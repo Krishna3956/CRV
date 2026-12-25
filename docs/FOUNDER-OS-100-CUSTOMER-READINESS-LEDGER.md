@@ -1,7 +1,7 @@
 # Founder OS 100 Customer Readiness Ledger
 ## 2026-12-25 — SDK exit-flush and headless CLI release candidate
 
-- [x] The release candidate `0.1.28` is prepared as `@trackmcp/sdk@0.1.28` and
+- [x] The release candidate `0.1.29` is prepared as `@trackmcp/sdk@0.1.29` and
   `@trackmcp/cli@0.1.17`, alongside `trackmcp==0.1.21` on the resumed train.
   It carries two fixes found by walking the public docs as a stranger: the
   TypeScript SDK now flushes queued events when a short-lived process ends
