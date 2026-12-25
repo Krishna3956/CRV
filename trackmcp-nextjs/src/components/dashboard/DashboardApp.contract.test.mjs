@@ -547,6 +547,8 @@ test("workspace creation errors retry workspace setup instead of analytics", () 
   assert.match(source, /const retryError = workspace \? refreshAll : onCreateWorkspace/);
   assert.match(source, /const retryErrorLabel = workspace \? "Retry dashboard data" : "Retry workspace setup"/);
   assert.match(source, /<ErrorBanner message=\{error\} onRetry=\{retryError\} retryLabel=\{retryErrorLabel\} \/>/);
+  // Example mode is demo data: a live-data error must never reach it.
+  assert.match(source, /\{error && !isExample && \(/);
 });
 
 test("dashboard header keeps data and language controls together", () => {
