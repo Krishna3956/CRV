@@ -11,6 +11,10 @@ import tempfile
 import re
 import threading
 import time
+
+# Used to tell a spool left by an earlier process (recover it) from one written by
+# another client in this same process (leave it alone).
+_PROCESS_STARTED_AT = time.time()
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -449,6 +453,14 @@ class TrackMCP:
             return
         except OSError:
             return
+        try:
+            # A spool file written after this process started belongs to another
+            # client in the same process. Recovering it here would emit those
+            # events twice: once for its owner and once for us.
+            if os.path.getmtime(path) >= _PROCESS_STARTED_AT - 0.01:
+                return
+        except OSError:
+            return
         recovered = 0
         max_bytes = max(1, int(self.options.max_queue_bytes))
         with self._lock:
@@ -483,7 +495,10 @@ class TrackMCP:
         if not path:
             return
         try:
-            with open(path, "a", encoding="utf-8") as handle:
+            # Create the file 0600 from the start: the queue holds bounded, already
+            # sanitized events, and it should not be world-readable even for a moment.
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
         except OSError:
             pass
@@ -497,7 +512,8 @@ class TrackMCP:
             with self._lock:
                 snapshot = list(self._events)
             temp_path = f"{path}.tmp"
-            with open(temp_path, "w", encoding="utf-8") as handle:
+            descriptor = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 for event in snapshot:
                     handle.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
             os.replace(temp_path, path)
