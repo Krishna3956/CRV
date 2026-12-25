@@ -74,19 +74,26 @@ jobs:
           sdk_version=$(node -p "require('./packages/typescript-sdk/package.json').version")
           cli_version=$(node -p "require('./packages/cli/package.json').version")
           python_version=$(python -c 'import tomllib; print(tomllib.load(open("../packages/python-sdk/pyproject.toml", "rb"))["project"]["version"])')
-          if npm view "@trackmcp/sdk@${sdk_version}" version --json >/dev/null 2>&1; then
-            echo "@trackmcp/sdk@${sdk_version} already exists on npm; reconcile the release train before publishing."
-            exit 1
-          fi
-          if [[ "${{ inputs.package }}" == "all" ]] && npm view "@trackmcp/cli@${cli_version}" version --json >/dev/null 2>&1; then
-            echo "@trackmcp/cli@${cli_version} already exists on npm; reconcile the release train before publishing."
-            exit 1
-          fi
+          # An existing version is not automatically an error. A train that
+          # half-published - the TypeScript SDK went up, then its verification
+          # step timed out against registry propagation and aborted the job -
+          # can only be finished by resuming it. Each publish step below
+          # compares the published artifact against the one this run would
+          # publish and skips only on an exact match; a version that exists but
+          # differs stays a hard failure.
+          for probe in "npm @trackmcp/sdk ${sdk_version}" "npm @trackmcp/cli ${cli_version}"; do
+            set -- $probe
+            if npm view "$2@$3" version --json >/dev/null 2>&1; then
+              echo "$2@$3 already exists on npm; the publish step will compare artifacts before deciding."
+            else
+              echo "$2@$3 is absent from npm; it will be published."
+            fi
+          done
           if curl --fail --silent --show-error "https://pypi.org/pypi/trackmcp/${python_version}/json" >/dev/null; then
-            echo "trackmcp==${python_version} already exists on PyPI; reconcile the release train before publishing."
-            exit 1
+            echo "trackmcp==${python_version} already exists on PyPI; the publish step will compare artifacts before deciding."
+          else
+            echo "trackmcp==${python_version} is absent from PyPI; it will be published."
           fi
-          echo "All release-train versions are absent from npm/PyPI; package uploads may proceed sequentially."
       - name: Publish TypeScript SDK
         if: inputs.package == 'typescript' || inputs.package == 'typescript-python' || inputs.package == 'all'
         working-directory: trackmcp-nextjs/packages/typescript-sdk
@@ -122,10 +129,20 @@ jobs:
           npm install --global npm@latest
           npm --version
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          if npm view "@trackmcp/sdk@${PACKAGE_VERSION}" version --json >/dev/null 2>&1; then
-            echo "@trackmcp/sdk@${PACKAGE_VERSION} already exists on npm; bump the package version before publishing."
+          LOCAL_TARBALL="$RUNNER_TEMP/trackmcp-sdk-${PACKAGE_VERSION}.tgz"
+          npm pack --pack-destination "$RUNNER_TEMP" >/dev/null
+          for packed in "$RUNNER_TEMP"/trackmcp-sdk-*.tgz; do [[ -f "$packed" ]] && LOCAL_TARBALL="$packed"; done
+          LOCAL_INTEGRITY="sha512-$(openssl dgst -sha512 -binary "$LOCAL_TARBALL" | openssl base64 -A)"
+          if PUBLISHED=$(npm view "@trackmcp/sdk@${PACKAGE_VERSION}" --json 2>/dev/null); then
+            PUBLISHED_INTEGRITY=$(printf '%s' "$PUBLISHED" | jq -c 'if type == "array" then (.[-1] // {}) else . end' | jq -r '.dist.integrity // ""')
+            if [[ "$PUBLISHED_INTEGRITY" == "$LOCAL_INTEGRITY" ]]; then
+              echo "Skipping @trackmcp/sdk@${PACKAGE_VERSION}: already published with identical integrity ${LOCAL_INTEGRITY}. This is a resumed train."
+              exit 0
+            fi
+            echo "::error::@trackmcp/sdk@${PACKAGE_VERSION} already exists on npm with integrity ${PUBLISHED_INTEGRITY:-none}, but this run would publish ${LOCAL_INTEGRITY}. Refusing to overwrite a different artifact."
             exit 1
           fi
+          echo "Publishing @trackmcp/sdk@${PACKAGE_VERSION} with integrity ${LOCAL_INTEGRITY}."
           npm publish --provenance --access public
       - name: Verify TypeScript SDK registry publication
         if: inputs.package == 'typescript' || inputs.package == 'typescript-python' || inputs.package == 'all'
@@ -133,8 +150,13 @@ jobs:
         run: |
           set -euo pipefail
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          for attempt in $(seq 1 12); do
-            if METADATA=$(npm view "@trackmcp/sdk@${PACKAGE_VERSION}" --json 2>/dev/null); then
+          # A twelve-attempt npm view poll gave a false negative on a publish
+          # that had already succeeded: npm's own cache can serve a stale
+          # packument for minutes. Read the registry document directly, with
+          # cache-busting headers, and allow a wider window.
+          for attempt in $(seq 1 24); do
+            if METADATA=$(curl --fail --silent --show-error -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+              "https://registry.npmjs.org/@trackmcp%2fsdk/${PACKAGE_VERSION}?cachebust=${attempt}-${RANDOM}" 2>/dev/null); then
               # npm 11 returns a JSON array for an exact version spec (npm 10
               # returned a single object), so normalise before reading fields.
               METADATA=$(printf '%s' "$METADATA" | jq -c 'if type == "array" then (.[-1] // {}) else . end')
@@ -146,8 +168,8 @@ jobs:
                 exit 0
               fi
             fi
-            echo "Registry propagation pending for @trackmcp/sdk@${PACKAGE_VERSION} (attempt ${attempt}/12)."
-            sleep 15
+            echo "Registry propagation pending for @trackmcp/sdk@${PACKAGE_VERSION} (attempt ${attempt}/24)."
+            sleep 20
           done
           echo "::error::npm publication succeeded but @trackmcp/sdk@${PACKAGE_VERSION} did not become verifiable within the bounded propagation window."
           exit 1
@@ -171,10 +193,20 @@ jobs:
           npm install --global npm@latest
           npm --version
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          if npm view "@trackmcp/cli@${PACKAGE_VERSION}" version --json >/dev/null 2>&1; then
-            echo "@trackmcp/cli@${PACKAGE_VERSION} already exists on npm; bump the package version before publishing."
+          LOCAL_TARBALL="$RUNNER_TEMP/trackmcp-cli-${PACKAGE_VERSION}.tgz"
+          npm pack --pack-destination "$RUNNER_TEMP" >/dev/null
+          for packed in "$RUNNER_TEMP"/trackmcp-cli-*.tgz; do [[ -f "$packed" ]] && LOCAL_TARBALL="$packed"; done
+          LOCAL_INTEGRITY="sha512-$(openssl dgst -sha512 -binary "$LOCAL_TARBALL" | openssl base64 -A)"
+          if PUBLISHED=$(npm view "@trackmcp/cli@${PACKAGE_VERSION}" --json 2>/dev/null); then
+            PUBLISHED_INTEGRITY=$(printf '%s' "$PUBLISHED" | jq -c 'if type == "array" then (.[-1] // {}) else . end' | jq -r '.dist.integrity // ""')
+            if [[ "$PUBLISHED_INTEGRITY" == "$LOCAL_INTEGRITY" ]]; then
+              echo "Skipping @trackmcp/cli@${PACKAGE_VERSION}: already published with identical integrity ${LOCAL_INTEGRITY}. This is a resumed train."
+              exit 0
+            fi
+            echo "::error::@trackmcp/cli@${PACKAGE_VERSION} already exists on npm with integrity ${PUBLISHED_INTEGRITY:-none}, but this run would publish ${LOCAL_INTEGRITY}. Refusing to overwrite a different artifact."
             exit 1
           fi
+          echo "Publishing @trackmcp/cli@${PACKAGE_VERSION} with integrity ${LOCAL_INTEGRITY}."
           npm publish --provenance --access public
       - name: Attest TrackMCP CLI artifact
         if: inputs.package == 'cli' || inputs.package == 'all'
@@ -193,10 +225,18 @@ jobs:
           python -m build
           python -m twine check dist/*
           PACKAGE_VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          if curl --fail --silent --show-error "https://pypi.org/pypi/trackmcp/${PACKAGE_VERSION}/json" >/dev/null; then
-            echo "trackmcp==${PACKAGE_VERSION} already exists on PyPI; bump the package version before publishing."
+          if RELEASE=$(curl --fail --silent --show-error "https://pypi.org/pypi/trackmcp/${PACKAGE_VERSION}/json" 2>/dev/null); then
+            LOCAL_WHEEL=$(ls dist/*.whl | head -1)
+            LOCAL_SHA=$(sha256sum "$LOCAL_WHEEL" | cut -d' ' -f1)
+            PUBLISHED_SHA=$(printf '%s' "$RELEASE" | jq -r '.urls[] | select(.packagetype == "bdist_wheel") | .digests.sha256' | head -1)
+            if [[ -n "$PUBLISHED_SHA" && "$PUBLISHED_SHA" == "$LOCAL_SHA" ]]; then
+              echo "Skipping trackmcp==${PACKAGE_VERSION}: already published with identical wheel sha256 ${LOCAL_SHA}. This is a resumed train."
+              exit 0
+            fi
+            echo "::error::trackmcp==${PACKAGE_VERSION} already exists on PyPI with wheel sha256 ${PUBLISHED_SHA:-none}, but this run built ${LOCAL_SHA}. Refusing to overwrite a different artifact."
             exit 1
           fi
+          echo "Publishing trackmcp==${PACKAGE_VERSION}."
           python -m twine upload dist/*
       - name: Attest Python SDK artifacts
         if: inputs.package == 'python' || inputs.package == 'typescript-python' || inputs.package == 'all'

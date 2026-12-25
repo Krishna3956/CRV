@@ -143,6 +143,15 @@ export type TrackMCPOptions = {
     onDeliveryError?: TrackMCPDiagnosticsOptions["onDeliveryError"];
     /** Compatibility shorthand for diagnostics.debug. */
     debug?: boolean;
+    /**
+     * Where undelivered events are persisted when the process exits before the
+     * queue drains (for example during an ingest outage). The next process that
+     * starts with the same key and endpoint delivers them. Pass false to keep the
+     * queue in memory only.
+     */
+    spoolPath?: string | false;
+    /** Bounded time spent draining the queue on SIGTERM, SIGINT, or natural exit. */
+    exitFlushTimeoutMs?: number;
 };
 export declare const TRACKMCP_SETUP_URL = "https://app.trackmcp.com/signup?utm_source=npm&utm_medium=sdk&utm_campaign=sdk_setup";
 type CatalogTool = {
@@ -183,6 +192,10 @@ export type TrackMCPDiagnostics = {
     droppedEvents: number;
     hookErrors: number;
     privacyErrors: number;
+    /** Events persisted on a previous exit and delivered by this process. */
+    recoveredEvents: number;
+    /** Events this process persisted on its way out because delivery did not settle. */
+    spooledEvents: number;
     queuedEvents: number;
     queuedBytes: number;
 };
@@ -226,6 +239,13 @@ export declare class TrackMCPClient {
     private prepareEvent;
     private enqueue;
     getDiagnostics(): TrackMCPDiagnostics;
+    /** Undelivered events still held in memory. */
+    queueDepth(): number;
+    private spoolFile;
+    /** Persist the undelivered queue so the next run can deliver it. */
+    persistQueue(): number;
+    /** Deliver what a previous run could not. */
+    private recoverSpool;
     track(name: string, payload?: Record<string, unknown>): void;
     workflow(name: string, status: "started" | "completed" | "failed", payload?: Record<string, unknown>): void;
     /** Record an allowlisted protocol notification without payload values. */

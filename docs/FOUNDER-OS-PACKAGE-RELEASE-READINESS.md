@@ -3,6 +3,14 @@
 This is a review record, not a publication action. No registry credentials are
 used here and no package is published automatically.
 
+## 2026-12-25 — current registry state
+
+| Package | Version | Evidence |
+| --- | --- | --- |
+| `@trackmcp/sdk` | `0.1.28` | release candidate for the resumed train: SIGTERM and SIGINT drain the queue before exit, and a queue that outlives an ingest outage is persisted and delivered by the next run |
+| `@trackmcp/cli` | `0.1.15` | release candidate for the resumed train: the headless `init --no-browser` fix |
+| `trackmcp` | `0.1.21` | release candidate for the resumed train: version alignment only, no functional change |
+
 ## 2026-10-30 — CLI entrypoint patch published
 
 PR #735 merged as `fac78e7cf7c5baa467fe18b996da0dbb7a01ec3e`. The reviewed

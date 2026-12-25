@@ -218,7 +218,8 @@ test("correlation is disabled by default and external provenance is explicit", a
   assert.equal(received[0].events[0].correlation_handle_source, "external");
   assert.equal(received[0].events[0].request_id, undefined);
 
-  const disabled = withTrackMCP({ async request() { return {}; } }, { apiKey: "tmcp_test", disabled: false, flushIntervalMs: 60000 });
+  // In-memory queue accounting: no spool, so a previous run cannot leak into it.
+  const disabled = withTrackMCP({ async request() { return {}; } }, { apiKey: "tmcp_test", disabled: false, flushIntervalMs: 60000, spoolPath: false });
   await disabled.request({ method: "tools/call", params: { name: "lookup", arguments: {} } });
   assert.equal(disabled.trackmcp.getDiagnostics().queuedEvents, 1);
   disabled.trackmcp.flush();
