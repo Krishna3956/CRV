@@ -7,9 +7,9 @@ used here and no package is published automatically.
 
 | Package | Version | Evidence |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.28` | release candidate for the resumed train: SIGTERM and SIGINT drain the queue before exit, and a queue that outlives an ingest outage is persisted and delivered by the next run |
-| `@trackmcp/cli` | `0.1.15` | release candidate for the resumed train: the headless `init --no-browser` fix |
-| `trackmcp` | `0.1.21` | release candidate for the resumed train: version alignment only, no functional change |
+| `@trackmcp/sdk` | `0.1.28` | npm HTTP 200; published 25 Dec with the SIGTERM/SIGINT bounded drain and the queue that survives an ingest outage, recovered and delivered by the next run |
+| `@trackmcp/cli` | `0.1.14` | npm HTTP 200; published, and the headless `init --no-browser` fix stays held back because the CLI leg of the 0.1.28 train failed at publication |
+| `trackmcp` | `0.1.20` | PyPI HTTP 200; unchanged, because the Python leg is skipped while the CLI leg fails |
 
 ## 2026-10-30 — CLI entrypoint patch published
 
@@ -44,7 +44,7 @@ The workflow's package-release audit scanned the built npm and Python
 artifacts for credential-shaped values, and its clean consumer/unit checks
 passed before publication. The Python version-specific JSON endpoint briefly
 lagged the aggregate PyPI index during propagation; the public package index
-now reports `0.1.15` and both immutable artifact digests above. Authenticated
+now reports `0.1.14` and both immutable artifact digests above. Authenticated
 activation, first-event UAT, and customer-owned transport evidence remain
 separate pilot gates.
 
@@ -148,7 +148,7 @@ artifact checks and provenance.
 
 | Package | Published version | Registry/provenance evidence |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.21` | npm HTTP 200; SHA-512 integrity `sha512-t/7Kovb2LMHAORPc2ydR/+lAZF76bhDXvIQ1EktSXPa2BGYyTm9ElZCe1yPfH1VY2+TkWlB4M/a83pNQnMlmdA==`; [tarball](https://registry.npmjs.org/@trackmcp/sdk/-/sdk-0.1.21.tgz); npm provenance log index `3512148428` |
+| `@trackmcp/sdk` | `0.1.20` | npm HTTP 200; SHA-512 integrity `sha512-t/7Kovb2LMHAORPc2ydR/+lAZF76bhDXvIQ1EktSXPa2BGYyTm9ElZCe1yPfH1VY2+TkWlB4M/a83pNQnMlmdA==`; [tarball](https://registry.npmjs.org/@trackmcp/sdk/-/sdk-0.1.20.tgz); npm provenance log index `3512148428` |
 | `trackmcp` | `0.1.13` | PyPI Simple index HTTP 200; wheel SHA-256 `c4eaacbdf30528335a85f3a514b4eebe3928fe7998a9c8467b3f21011ef77c33`; sdist SHA-256 `84b0b98b171286e46166579c5b2b9e180ef6591b06c73177608774259124beb2`; workflow attestation `60304228` |
 | `@trackmcp/cli` | `0.1.10` | Existing unchanged published artifact; no unnecessary republish |
 
@@ -167,7 +167,7 @@ reviewed release train:
 
 | Package | Candidate version | Publication state |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.21` | Published and registry-verified; see current release above |
+| `@trackmcp/sdk` | `0.1.20` | Published and registry-verified; see current release above |
 | `trackmcp` | `0.1.13` | Published and registry-verified; see current release above |
 | `@trackmcp/cli` | `0.1.10` | Unchanged; no unnecessary version bump |
 
@@ -255,7 +255,7 @@ verified by workflow `40115875394`:
 
 | Package | Published version | Evidence |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.15` | npm HTTP 200, SHA-512 integrity `sha512-UM3FJqVEia0pVr/U3Z9PUoKCth/4edv6BMbY1NjZqkxFwiH2oyk1PxXw6xAlf3/dexcMiOloGCm7ft7Yl5eTpg==`; workflow `40115875394` uploaded provenance |
+| `@trackmcp/sdk` | `0.1.14` | npm HTTP 200, SHA-512 integrity `sha512-UM3FJqVEia0pVr/U3Z9PUoKCth/4edv6BMbY1NjZqkxFwiH2oyk1PxXw6xAlf3/dexcMiOloGCm7ft7Yl5eTpg==`; workflow `40115875394` uploaded provenance |
 | `@trackmcp/cli` | `0.1.6` | npm HTTP 200, SHA-512 integrity `sha512-c/7ZsWxeOi9WAal/VLjdkfxI1eej46NtoOgIS36ED2vJXYn4+Uux9bDMkAUygfW1PevjIfh0TSWiIZEwSvvyDQ==`; workflow `40115875394` uploaded provenance |
 | `trackmcp` | `0.1.8` | PyPI HTTP 200; wheel SHA-256 `3ea68628d8d4d5c95204f7b9125156cade0b3e9912962ff4fef391ba5b8b8e24`; sdist SHA-256 `f511d9640d307e2e9d893627187adaf7425be7f92fb1c10f3452ec93dd4fea88`; workflow `40115875394` uploaded provenance |
 
