@@ -22,10 +22,21 @@ test("repository navigation exposes Browse all instead of navigating on the pare
   assert.match(nav, /<Link[\s\S]*href=\{r\.href\}[\s\S]*onClick=\{\(\) => setRepoOpen\(false\)\}/);
 });
 
-test("repository first render does not block on a full catalog category scan", () => {
-  assert.doesNotMatch(repositoryPage, /getCategoryCounts/);
-  assert.match(repositoryPage, /categoryCounts=\{\{\}\}/);
-  assert.match(repositoryPage, /Category totals are loaded lazily/);
+test("the directory shows real category totals without a second catalog scan", () => {
+  // The page used to pass an empty object and claim the totals loaded lazily
+  // when a category was picked. Nothing loaded them, so every category past the
+  // 500-row load cap could only say "500+". The totals come from the catalog
+  // summary the page already reads for its total, so they cost no extra scan.
+  assert.match(repositoryPage, /getCategoryCounts/);
+  assert.match(repositoryPage, /categoryCounts=\{categoryCounts\}/);
+  assert.doesNotMatch(repositoryPage, /categoryCounts=\{\{\}\}/);
+  assert.match(queries, /const getCachedCatalogSummary = unstable_cache\(/);
+  assert.match(queries, /\["repository-catalog-summary"\]/);
+  assert.match(queries, /export async function getCategoryCounts[\s\S]{0,200}getCachedCatalogSummary\(\)/);
+  assert.match(queries, /export async function getToolCount[\s\S]{0,200}getCachedCatalogSummary\(\)/);
+  // An unreadable catalog must still never publish an invented total.
+  assert.match(browse, /categoryCounts\[category\] === undefined/);
+  assert.match(browse, /formatCount\(500\)\}\+/);
 });
 
 test("browse uses the full category count and paginates category rows", () => {
