@@ -44,6 +44,12 @@ export function SubmitClient() {
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [listingUrl, setListingUrl] = useState("");
   const [message, setMessage] = useState("");
+  // The submit response issues a token bound to the new listing, which is what
+  // lets the submitter withdraw it from this screen without an account.
+  const [listingId, setListingId] = useState("");
+  const [withdrawalToken, setWithdrawalToken] = useState("");
+  const [withdrawState, setWithdrawState] = useState<"idle" | "confirm" | "working" | "removed" | "error">("idle");
+  const [withdrawError, setWithdrawError] = useState("");
   const formStarted = useRef(false);
   const formSessionId = useRef<string | null>(null);
   const urlValid = URL_RE.test(url);
@@ -128,6 +134,8 @@ export function SubmitClient() {
         source: "Submit page",
       });
       setListingUrl(typeof data.listing_url === "string" ? data.listing_url : "");
+      setListingId(typeof data.listing_id === "string" ? data.listing_id : "");
+      setWithdrawalToken(typeof data.withdrawal_token === "string" ? data.withdrawal_token : "");
       setStatus("done");
     } catch {
       trackMarketingEvent("submission_failed", {
@@ -136,6 +144,30 @@ export function SubmitClient() {
       });
       setStatus("error");
       setMessage("Something went wrong. Please try again.");
+    }
+  };
+
+  const withdraw = async () => {
+    if (!listingId || !withdrawalToken) return;
+    setWithdrawState("working");
+    setWithdrawError("");
+    try {
+      const res = await fetch("/api/repository/withdraw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listing_id: listingId, token: withdrawalToken }),
+      });
+      const data = await res.json();
+      if (!res.ok && !data.already_removed) {
+        setWithdrawState("error");
+        setWithdrawError(data.error || "Could not remove the listing.");
+        return;
+      }
+      setWithdrawState("removed");
+      setListingUrl("");
+    } catch {
+      setWithdrawState("error");
+      setWithdrawError("Something went wrong. Please try again.");
     }
   };
 
@@ -149,10 +181,15 @@ export function SubmitClient() {
         <p className="mt-2 text-[15px] leading-relaxed text-muted">
           Your tool is in the directory now. We look at new listings afterwards and take down anything that does not belong.
         </p>
-        {listingUrl && (
+        {listingUrl && withdrawState !== "removed" && (
           <a href={listingUrl} className="mt-4 inline-flex items-center justify-center rounded-lg border border-line px-5 py-2.5 text-[14px] font-medium text-ink transition-colors hover:bg-mist">
             View your listing
           </a>
+        )}
+        {withdrawState === "removed" && (
+          <p className="mt-4 text-[13.5px] leading-relaxed text-muted">
+            Your listing is out of the directory. Its public page no longer exists.
+          </p>
         )}
         <Link
           href="/repository"
@@ -160,6 +197,47 @@ export function SubmitClient() {
         >
           Back to directory
         </Link>
+        {listingId && withdrawalToken && withdrawState !== "removed" && (
+          <div className="mt-8 w-full border-t border-line pt-5">
+            {withdrawState === "confirm" || withdrawState === "working" ? (
+              <>
+                <p className="text-[13.5px] leading-relaxed text-muted">
+                  Remove your listing? Its public page stops working straight away.
+                </p>
+                <div className="mt-3 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={withdraw}
+                    disabled={withdrawState === "working"}
+                    className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-70"
+                  >
+                    {withdrawState === "working" ? <><Loader2 size={14} className="animate-spin" /> Removing</> : "Yes, remove it"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setWithdrawState("idle"); setWithdrawError(""); }}
+                    disabled={withdrawState === "working"}
+                    className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-line px-4 py-2 text-[13px] font-medium text-ink transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:opacity-70"
+                  >
+                    Keep it
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-[13px] text-muted">Submitted the wrong repository?</p>
+                <button
+                  type="button"
+                  onClick={() => { setWithdrawState("confirm"); setWithdrawError(""); }}
+                  className="mt-2 inline-flex cursor-pointer items-center justify-center rounded-lg border border-line px-4 py-2 text-[13px] font-medium text-ink transition-colors hover:bg-mist"
+                >
+                  Remove this listing
+                </button>
+              </>
+            )}
+            {withdrawError && <p className="mt-2 text-[12.5px] text-amber-600">{withdrawError}</p>}
+          </div>
+        )}
       </div>
     );
   }
@@ -259,7 +337,9 @@ export function SubmitClient() {
                   placeholder="you@example.com"
                   className="w-full rounded-lg border border-line-strong bg-white px-3.5 py-3 text-[14.5px] text-ink outline-none transition-colors placeholder:text-faint focus:border-brand focus:ring-2 focus:ring-brand/20"
                 />
-                <p className="mt-1.5 text-[12px] text-faint">We&apos;ll send you updates and confirmation.</p>
+                <p className="mt-1.5 text-[12px] text-faint">
+                  Only used to reach you about this listing. Your listing goes live the moment you submit.
+                </p>
               </div>
 
               {email.trim().length > 0 && (
