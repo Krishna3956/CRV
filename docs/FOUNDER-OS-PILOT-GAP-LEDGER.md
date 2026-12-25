@@ -1,6 +1,19 @@
 # Founder OS pilot gap ledger
 
 Status: active autonomous audit, started 2026-10-21.
+## 2026-12-25 — SDK exit-flush and headless CLI release candidate
+
+- [x] The release candidate `0.1.27` is prepared as `@trackmcp/sdk@0.1.27` and
+  `@trackmcp/cli@0.1.15`, alongside the unchanged `trackmcp==0.1.20` on PyPI.
+  It carries two fixes found by walking the public docs as a stranger: the
+  TypeScript SDK now flushes queued events when a short-lived process ends
+  (before this, an immediate-exit script delivered nothing while the same run
+  with an eight-second wait delivered everything), and `init --no-browser`
+  starts the device authorization on a headless box instead of refusing for
+  want of a TTY.
+- [x] Not yet published: registry evidence, provenance, and the published
+  wording land with the publication workflow for this train.
+
 
 ## 2026-10-30 — capability-aware protocol pair analytics implemented
 
