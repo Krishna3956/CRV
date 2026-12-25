@@ -7,7 +7,7 @@ Status: active autonomous audit, started 2026-10-21.
   partial fix: it flushes on natural exit only, it does not handle SIGTERM or
   SIGINT, and a queue that is requeued during an ingest outage still dies with
   the process. It stays on npm as superseded rather than deprecated.
-- [ ] The release candidate `0.1.28` is prepared as `@trackmcp/sdk@0.1.28`: a
+- [ ] The release candidate `0.1.29` is prepared as `@trackmcp/sdk@0.1.29`: a
   bounded drain on SIGTERM and SIGINT before exit, and a queue that survives the
   exit, persisted and delivered by the next run, so an outage longer than the
   process no longer loses events silently. The same train carries
