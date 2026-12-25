@@ -4,7 +4,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { PageFrame } from "@/components/PageFrame";
 import { BrowseClient } from "@/components/repository/BrowseClient";
-import { BROWSE_INITIAL_SIZE, getTopTools, getToolCount } from "@/lib/repository/queries";
+import { BROWSE_INITIAL_SIZE, getCategoryCounts, getTopTools, getToolCount } from "@/lib/repository/queries";
 
 export const metadata: Metadata = pageMeta({
   title: "MCP Server Directory and Repository | TrackMCP",
@@ -22,10 +22,14 @@ export default async function RepositoryPage({
 }: {
   searchParams: Promise<{ q?: string | string[] }>;
 }) {
-  const [tools, count, trendingTools] = await Promise.all([
+  // getToolCount and getCategoryCounts read the same cached catalog summary,
+  // so the per-category totals cost nothing extra here. Without them a category
+  // larger than the 500-row load cap could only say "500+".
+  const [tools, count, trendingTools, categoryCounts] = await Promise.all([
     getTopTools(BROWSE_INITIAL_SIZE),
     getToolCount(),
     getTopTools(5),
+    getCategoryCounts(),
   ]);
   const params = await searchParams;
   const initialQuery = typeof params.q === "string" ? params.q : "";
@@ -42,10 +46,10 @@ export default async function RepositoryPage({
             initialNextOffset={BROWSE_INITIAL_SIZE}
             initialQuery={initialQuery}
             trendingToolIds={trendingTools.map((tool) => tool.id)}
-            // Category totals are loaded lazily after the user chooses a
-            // category so the directory itself is not blocked by a full
-            // catalog scan on first navigation.
-            categoryCounts={{}}
+            // Real per-category totals from the same catalog summary the page
+            // total comes from. Empty only if the summary could not be read,
+            // and the browse view falls back to "500+" rather than inventing one.
+            categoryCounts={categoryCounts}
           />
         </PageFrame>
       </main>
