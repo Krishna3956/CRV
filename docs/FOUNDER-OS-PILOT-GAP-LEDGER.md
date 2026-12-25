@@ -11,8 +11,8 @@ Status: active autonomous audit, started 2026-10-21.
   bounded drain on SIGTERM and SIGINT before exit, and a queue that survives the
   exit, persisted and delivered by the next run, so an outage longer than the
   process no longer loses events silently. The same train carries
-  `@trackmcp/cli@0.1.15` (headless `init --no-browser`), and the release candidate `0.1.21`
-  as `trackmcp==0.1.21` (version alignment only).
+  `@trackmcp/cli@0.1.14` (headless `init --no-browser`), and the release candidate `0.1.20`
+  as `trackmcp==0.1.20` (version alignment only).
 - [x] The publication gate no longer aborts a partly published train: preflight
   reports instead of failing, an existing version is treated as satisfied only
   when its published integrity matches the local build, and every skip is logged
@@ -1347,7 +1347,7 @@ just because a README or marketing page mentions it.
 | --- | --- | --- | --- |
 | TypeScript server SDK | `packages/typescript-sdk`, consumer gate, published `0.1.25`; source fails closed for removed `tasks/list` and retains explicit-handle `tasks/get` observation without task mutation | Published and registry-verified: npm reports version `0.1.25` with workflow `40801454555` integrity/provenance and clean-consumer evidence; direct-origin first-ingest UAT remains separately evidenced | Authenticated activation, key-lifecycle mutation, and customer-owned transport UAT remain separate pilot gates |
 | CLI activation package | `packages/cli`, packed consumer and device-flow contracts, published `@trackmcp/cli@0.1.14` | Published and registry-verified by workflow `40962471850`; npm metadata, integrity, provenance, and real `.bin` packed-consumer checks resolve publicly | Disposable production activation and first-event evidence remain a separate pilot gate |
-| Python server SDK | `packages/python-sdk`, package consumer gate, published `0.1.15` | Published and registry-verified by workflow `40801454555`; wheel/sdist digests are recorded in `FOUNDER-OS-PACKAGE-RELEASE-READINESS.md` | Authenticated activation/first-event evidence remains a separate pilot gate |
+| Python server SDK | `packages/python-sdk`, package consumer gate, published `0.1.14` | Published and registry-verified by workflow `40801454555`; wheel/sdist digests are recorded in `FOUNDER-OS-PACKAGE-RELEASE-READINESS.md` | Authenticated activation/first-event evidence remains a separate pilot gate |
 | Transport observer / Node client adapter | `@trackmcp/sdk/client-adapter`; Node-only wrapper for official Stdio, Streamable HTTP, and SSE transports; metadata-only and fail-open; bounded capability-family metadata, lifecycle generations for reconnect correlation, dedicated adapter tests, and a production smoke that now requires clean delivery diagnostics after flush | Implemented and merged through PRs #173–#175; source delivery assertion verified in hosted CI `40599618793` | Authenticated customer-owned transport UAT |
 | Go SDK | `packages/go-sdk/trackmcp.go`; transport-neutral primitive, source package only; flush uses the managed-edge-compatible fixed user-agent | Implemented with source-only distribution boundary; hosted Go test/vet/smoke and edge-header assertion passed in CI `40600092345`; no reviewed Go-module tag/provenance workflow is configured | Publish only after a reviewed module-tag/provenance policy and release workflow exist |
 | .NET SDK | `packages/dotnet-sdk/TrackMcp.cs`; transport-neutral primitive, source package only; flush uses the managed-edge-compatible fixed user-agent | Implemented with source-only distribution boundary; hosted .NET build/pack/smoke and edge-header assertion passed in CI `40600092345`; no publication credential/workflow is configured | Publish only after a reviewed NuGet package identity, provenance policy, and `NUGET_API_KEY` owner are supplied |
