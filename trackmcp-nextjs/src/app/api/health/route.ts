@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "node:v8";
 import { NextResponse } from "next/server.js";
 
 /**
@@ -24,7 +25,13 @@ export function GET() {
         rss_mb: megabytes(usage.rss),
         heap_used_mb: megabytes(usage.heapUsed),
         heap_total_mb: megabytes(usage.heapTotal),
+        // The ceiling the runtime actually adopted, not the one the service
+        // configuration asks for. A process that caps itself below its
+        // container is a crash with a config cause, and this is the number
+        // that says whether that is happening.
+        heap_limit_mb: megabytes(getHeapStatistics().heap_size_limit),
       },
+      node_options: typeof process.env.NODE_OPTIONS === "string" ? process.env.NODE_OPTIONS : null,
       uptime_s: Math.round(process.uptime()),
     },
     { headers: { "cache-control": "no-store" } },
