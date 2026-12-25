@@ -14,6 +14,7 @@ import { classifyTrackMCPProtocolSignal, protocolFamilyForCapabilityName, protoc
 import { evaluateWorkerHealth } from "../../../../lib/telemetry/worker-health.ts";
 import { correlateCatalogNotifications, type CatalogNotificationInput } from "../../../../lib/telemetry/catalog-correlations.ts";
 import { decodeCatalogCursor, encodeCatalogCursor } from "../../../../lib/telemetry/catalog-cursor.ts";
+import { recordRoute } from "../../../../lib/diagnostics/route-counters.ts";
 
 type EventRow = {
   event_id: string;
@@ -97,6 +98,15 @@ type ProtocolFamilyOutcome = {
 };
 
 type AnalyticsCacheEntry = { expires_at: number; body: Record<string, unknown> };
+
+type AnalyticsHistoryRollup = {
+  first_seen: Record<string, string>;
+  previous_accounts: string[];
+  previous_tool_calls: number;
+  current_week_accounts: Record<string, number>;
+  previous_protocol_by_method: Record<string, number>;
+};
+
 
 // All Founder OS v2 read models are bounded projections of this same analytics
 // response. A short, authenticated, workspace-scoped cache prevents twelve
@@ -238,6 +248,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     since = start.toISOString();
     until = new Date(end.getTime() + 86400000).toISOString();
   }
+  recordRoute("/api/v1/analytics");
   const cacheKey = analyticsCacheKey(workspaceId, apiKey, url.search);
   const cachedBody = readCachedAnalytics(supabase, cacheKey);
   if (cachedBody) return NextResponse.json(cachedBody);
@@ -253,24 +264,6 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   if (error && isMissingAccountIdentityVersionColumn(error)) ({ data, error } = await readEvents(eventSelect.replace(", account_identity_version", "")));
   if (error) return NextResponse.json({ error: "Could not load analytics." }, { status: 500 });
 
-  // The first Founder OS slice needs a lifetime-first-seen signal to
-  // distinguish new from returning accounts. Keep this side query narrow:
-  // it contains no payloads and no identifiers other than the already hashed
-  // resolver key. If the bounded scan is capped, the response explicitly
-  // marks the classification as insufficient rather than inventing a trend.
-  const historyLimit = 100_000;
-  const historySelect = "event_id, account_key, account_identity_source, account_identity_version, started_at, event_type, mcp_method, tool_name, is_error, success, result_type, duration_ms, interaction_id, request_state_hash, retry_number, retry_of_event_id, service, environment, server_id, transport, direction, request_id, session_id";
-  const readHistory = async (select: string) => supabase.from("trackmcp_events")
-    .select(select)
-    .eq("workspace_id", workspaceId)
-    .eq("observation_source", "server")
-    .order("started_at", { ascending: true })
-    .limit(historyLimit);
-  let historyResult = await readHistory(historySelect);
-  if (historyResult.error && isMissingAccountIdentityVersionColumn(historyResult.error)) historyResult = await readHistory(historySelect.replace(", account_identity_version", ""));
-  const historyRows = historyResult.error ? [] : ((historyResult.data || []) as Array<{ event_id?: unknown; account_key?: unknown; account_identity_source?: unknown; account_identity_version?: unknown; started_at?: unknown; event_type?: unknown; mcp_method?: unknown; tool_name?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; duration_ms?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown; direction?: unknown; request_id?: unknown; session_id?: unknown }>);
-  const historyCapped = historyRows.length >= historyLimit;
-
   // Snapshot rows are service-written and explicitly workspace-scoped by the
   // additive catalog migration. If an operator has not applied that migration
   // yet, preserve the current analytics response and expose a truthful status
@@ -283,6 +276,12 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   if (catalogBefore) catalogQuery.lt("discovered_at", catalogBefore);
   if (until) catalogQuery.lt("discovered_at", until);
   const catalogVersionsResult = await catalogQuery.limit(101);
+
+  // The first Founder OS slice needs a lifetime-first-seen signal to
+  // distinguish new from returning accounts. Keep this side query narrow:
+  // it contains no payloads and no identifiers other than the already hashed
+  // resolver key. If the bounded scan is capped, the response explicitly
+  // marks the classification as insufficient rather than inventing a trend.
   const rawCatalogVersions: unknown[] = catalogVersionsResult.error ? [] : (catalogVersionsResult.data || []) as unknown[];
   const catalogHasMore = rawCatalogVersions.length > 100;
   const catalogPageRows = rawCatalogVersions.slice(0, 100);
@@ -794,6 +793,53 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const periodEndMs = Date.now();
   const periodLengthMs = Math.max(86_400_000, days * 86_400_000);
   const previousPeriodStartMs = periodStartMs - periodLengthMs;
+  // One aggregate instead of a 100k-row read: see the migration
+  // 20261225000000_analytics_history_rollup.sql. The result is bounded by the
+  // number of distinct accounts, not by the number of events.
+  const readHistoryRollup = async (): Promise<AnalyticsHistoryRollup | null> => {
+    const { data, error } = await supabase.rpc("trackmcp_analytics_history_rollup", {
+      p_workspace_id: workspaceId,
+      p_period_start: since,
+      p_period_end: until ?? new Date(periodEndMs).toISOString(),
+      p_previous_start: new Date(previousPeriodStartMs).toISOString(),
+      p_identity_version: TRACKMCP_ACCOUNT_IDENTITY_VERSION,
+    });
+    // A failed aggregate must never read as "no accounts": the classification is
+    // reported as unavailable instead of silently becoming zero.
+    if (error) return null;
+    const value = (data ?? null) as Partial<AnalyticsHistoryRollup> | null;
+    if (!value || typeof value !== "object") return null;
+    return {
+      first_seen: (value.first_seen ?? {}) as Record<string, string>,
+      previous_accounts: Array.isArray(value.previous_accounts) ? (value.previous_accounts as string[]) : [],
+      previous_tool_calls: typeof value.previous_tool_calls === "number" ? value.previous_tool_calls : 0,
+      current_week_accounts: (value.current_week_accounts ?? {}) as Record<string, number>,
+      previous_protocol_by_method: (value.previous_protocol_by_method ?? {}) as Record<string, number>,
+    };
+  };
+  // The new-versus-returning signal is an aggregate, not a row scan. Reading up
+  // to 100k event rows into the process to compute four numbers was what
+  // dominated this request's working set on a 1 vCPU instance; the database
+  // answers the same questions without moving a row, and the answer is exact
+  // rather than capped.
+  const historyRollup = await readHistoryRollup();
+  const historyFailed = historyRollup === null;
+  const historicalAccountFirstSeen = new Map<string, number>();
+  const previousPeriodAccounts = new Set<string>();
+  const growthBuckets = new Map<string, number>();
+  const previousPeriodCalls = historyRollup?.previous_tool_calls ?? 0;
+  const previousProtocolCounts = historyRollup?.previous_protocol_by_method ?? {};
+  if (historyRollup) {
+    for (const [key, iso] of Object.entries(historyRollup.first_seen ?? {})) {
+      const timestamp = Date.parse(iso);
+      if (Number.isFinite(timestamp)) historicalAccountFirstSeen.set(key, timestamp);
+    }
+    for (const key of historyRollup.previous_accounts ?? []) previousPeriodAccounts.add(key);
+    for (const [bucketKey, accounts] of Object.entries(historyRollup.current_week_accounts ?? {})) {
+      if (Number.isFinite(accounts)) growthBuckets.set(bucketKey, accounts);
+    }
+  }
+
   const currentAccountActivity = new Map<string, { count: number; days: Set<string> }>();
   for (const event of events) {
     const key = accountIdentityKey(event);
@@ -803,36 +849,12 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     existing.days.add(event.started_at.slice(0, 10));
     currentAccountActivity.set(key, existing);
   }
-  const historicalAccountFirstSeen = new Map<string, number>();
-  const previousPeriodAccounts = new Set<string>();
-  const growthBuckets = new Map<string, Set<string>>();
-  for (const row of historyRows) {
-    const key = accountIdentityKey(row);
-    if (!key || typeof row.started_at !== "string") continue;
-    const timestamp = Date.parse(row.started_at);
-    if (!Number.isFinite(timestamp)) continue;
-    const existing = historicalAccountFirstSeen.get(key);
-    if (existing === undefined || timestamp < existing) historicalAccountFirstSeen.set(key, timestamp);
-    if (timestamp >= previousPeriodStartMs && timestamp < periodStartMs) previousPeriodAccounts.add(key);
-    if (timestamp >= periodStartMs && timestamp <= periodEndMs) {
-      const bucket = new Date(timestamp);
-      // Founder OS adoption is intentionally reported as a weekly signal.
-      // Week starts on Monday in UTC so the server result is stable for every
-      // viewer and does not silently depend on a browser's local timezone.
-      bucket.setUTCDate(bucket.getUTCDate() - ((bucket.getUTCDay() + 6) % 7));
-      bucket.setUTCHours(0, 0, 0, 0);
-      const bucketKey = bucket.toISOString().slice(0, 10);
-      const set = growthBuckets.get(bucketKey) || new Set<string>();
-      set.add(key);
-      growthBuckets.set(bucketKey, set);
-    }
-  }
   const currentAccountKeys = new Set(currentAccountActivity.keys());
-  const newAccounts = historyCapped ? null : [...currentAccountKeys].filter((key) => {
+  const newAccounts = historyFailed ? null : [...currentAccountKeys].filter((key) => {
     const firstSeen = historicalAccountFirstSeen.get(key);
     return firstSeen !== undefined && firstSeen >= periodStartMs;
   }).length;
-  const returningAccounts = historyCapped ? null : [...currentAccountKeys].filter((key) => {
+  const returningAccounts = historyFailed ? null : [...currentAccountKeys].filter((key) => {
     const firstSeen = historicalAccountFirstSeen.get(key);
     return firstSeen !== undefined && firstSeen < periodStartMs;
   }).length;
@@ -846,7 +868,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     .sort((a, b) => b.count - a.count || b.days.size - a.days.size)
     .slice(0, 20)
     .map((value, index) => ({ rank: index + 1, activity_count: value.count, active_days: value.days.size, identity_source: "resolver" as const }));
-  const growth = [...growthBuckets.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-366).map(([period_start, accounts]) => ({ period_start, active_accounts: accounts.size }));
+  const growth = [...growthBuckets.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-366).map(([period_start, accounts]) => ({ period_start, active_accounts: accounts }));
   const currentToolAccounts = new Map<string, Set<string>>();
   for (const event of calls) {
     if (!event.tool_name) continue;
@@ -867,7 +889,6 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const averageToolsUsed = currentToolAccounts.size
     ? [...currentToolAccounts.values()].reduce((total, toolSet) => total + toolSet.size, 0) / currentToolAccounts.size
     : null;
-  const previousPeriodCalls = historyRows.filter((row) => row.event_type === "tool_call" && typeof row.started_at === "string" && Date.parse(row.started_at) >= previousPeriodStartMs && Date.parse(row.started_at) < periodStartMs).length;
   const trendBuckets = new Map<string, Map<string, number>>();
   for (const event of calls) {
     if (!event.tool_name) continue;
@@ -931,7 +952,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const promptCallEvents = promptEvents.filter((event) => event.mcp_method === "prompts/get");
   type SurfaceEvent = { event_id?: unknown; mcp_method?: unknown; started_at?: unknown; is_error?: unknown; success?: unknown; result_type?: unknown; interaction_id?: unknown; request_state_hash?: unknown; retry_number?: unknown; retry_of_event_id?: unknown; service?: unknown; environment?: unknown; server_id?: unknown; transport?: unknown; direction?: unknown; request_id?: unknown; session_id?: unknown };
   type SurfaceOutcome = "complete" | "stalled" | "errored" | "unknown";
-  type SurfaceSummary = { interactions: number; observations: number; complete: number; stalled: number; errored: number; unknown: number; linked_retry_count: number; by_method: Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }> };
+  type SurfaceSummary = { interactions: number; observations: number; complete: number; stalled: number; errored: number; unknown: number; linked_retry_count: number; by_method: Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }>; starts: Array<{ method: string; started_at: string }> };
   const surfaceOutcome = (event: SurfaceEvent): SurfaceOutcome => {
     // Do not let success:true turn an explicit input request into completion.
     // A missing result type remains unknown: it is never an inferred success
@@ -947,7 +968,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     return "unknown";
   };
   const surfaceSummary = (items: SurfaceEvent[]): SurfaceSummary => {
-    const interactions = new Map<string, { method: string; outcome: SurfaceOutcome; observations: number }>();
+    const interactions = new Map<string, { method: string; outcome: SurfaceOutcome; observations: number; started_at: string }>();
     for (const [index, event] of items.entries()) {
       const interactionId = typeof event.interaction_id === "string" && event.interaction_id ? event.interaction_id : null;
       const requestState = typeof event.request_state_hash === "string" && event.request_state_hash ? event.request_state_hash : null;
@@ -986,11 +1007,16 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       if (current) {
         current.outcome = surfaceOutcome(event);
         current.observations += 1;
-      } else interactions.set(key, { method, outcome: surfaceOutcome(event), observations: 1 });
+      } else interactions.set(key, { method, outcome: surfaceOutcome(event), observations: 1, started_at: typeof event.started_at === "string" ? event.started_at : "" });
     }
     const by_method = new Map<string, { interactions: number; complete: number; stalled: number; errored: number; unknown: number }>();
     let complete = 0; let stalled = 0; let errored = 0; let unknown = 0; let linked_retry_count = 0;
+    // One interaction starts once. The trend counts these starts so that a
+    // linked retry cannot show up as a second read in the chart while the KPI
+    // beside it counts one interaction.
+    const starts: Array<{ method: string; started_at: string }> = [];
     for (const interaction of interactions.values()) {
+      starts.push({ method: interaction.method, started_at: interaction.started_at });
       if (interaction.outcome === "complete") complete += 1;
       if (interaction.outcome === "stalled") stalled += 1;
       if (interaction.outcome === "errored") errored += 1;
@@ -1001,13 +1027,12 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       method[interaction.outcome] += 1;
       by_method.set(interaction.method, method);
     }
-    return { interactions: interactions.size, observations: items.length, complete, stalled, errored, unknown, linked_retry_count, by_method };
+    return { interactions: interactions.size, observations: items.length, complete, stalled, errored, unknown, linked_retry_count, by_method, starts };
   };
   const resourceSummary = surfaceSummary(resourceReadEvents);
   const promptSummary = surfaceSummary(promptCallEvents);
-  const previousSurfaceEvents = historyRows.filter((row) => row.event_type === "protocol" && typeof row.started_at === "string" && Date.parse(row.started_at) >= previousPeriodStartMs && Date.parse(row.started_at) < periodStartMs);
-  const previousResourceReads = surfaceSummary(previousSurfaceEvents.filter((row) => row.mcp_method === "resources/read")).interactions;
-  const previousPromptCalls = surfaceSummary(previousSurfaceEvents.filter((row) => row.mcp_method === "prompts/get")).interactions;
+  const previousResourceReads = previousProtocolCounts["resources/read"] ?? 0;
+  const previousPromptCalls = previousProtocolCounts["prompts/get"] ?? 0;
   const groupSurface = (summary: SurfaceSummary) =>
     [...summary.by_method.entries()].sort((a, b) => b[1].interactions - a[1].interactions).slice(0, MAX_PUBLIC_LIST_ITEMS).map(([name, value]) => ({
       name: name.slice(0, 128),
@@ -1019,12 +1044,12 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       unknown_rate: value.interactions ? value.unknown / value.interactions : null,
     }));
   const surfaceTrend = new Map<string, number>();
-  for (const event of [...resourceReadEvents, ...promptCallEvents]) {
-    const timestamp = Date.parse(event.started_at);
+  for (const start of [...resourceSummary.starts, ...promptSummary.starts]) {
+    const timestamp = Date.parse(start.started_at);
     if (!Number.isFinite(timestamp)) continue;
     const bucket = new Date(timestamp); bucket.setUTCDate(bucket.getUTCDate() - bucket.getUTCDay()); bucket.setUTCHours(0, 0, 0, 0);
-    const kind = event.mcp_method?.startsWith("prompts/") ? "prompt" : "resource";
-    const name = event.mcp_method || `${kind} (hashed identity)`;
+    const kind = start.method.startsWith("prompts/") ? "prompt" : "resource";
+    const name = start.method;
     const key = `${bucket.toISOString().slice(0, 10)}|${kind}|${name}`;
     surfaceTrend.set(key, (surfaceTrend.get(key) || 0) + 1);
   }
@@ -1048,7 +1073,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     resource_breakdown: groupSurface(resourceSummary),
     prompt_breakdown: groupSurface(promptSummary),
     trend: [...surfaceTrend.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-500).map(([key, calls]) => { const [period_start, kind, name] = key.split("|"); return { period_start, kind: kind as "resource" | "prompt", name, calls }; }),
-    limitation: `${historyCapped || historyResult.error ? "Current-period activity is complete, but previous-period comparison is bounded by the available history scan. " : ""}Only resources/read and prompts/get are product-use interactions; list, catalog, and subscription methods remain separate protocol evidence. Missing result type remains unknown rather than success or error. Explicitly linked retries are collapsed to one interaction; unlinked repeats remain distinct observations. Names are represented by safe protocol methods; raw URIs, prompt names, arguments, and contents are never exposed.`,
+    limitation: `${historyFailed ? "Current-period activity is complete, but previous-period comparison is bounded by the available history scan. " : ""}Only resources/read and prompts/get are product-use interactions; list, catalog, and subscription methods remain separate protocol evidence. Missing result type remains unknown rather than success or error. Explicitly linked retries are collapsed to one interaction; unlinked repeats remain distinct observations. Names are represented by safe protocol methods; raw URIs, prompt names, arguments, and contents are never exposed.`,
   };
   const interactions = new Map<string, { path: string[]; stalled: boolean; stalled_step?: string; retried: boolean; terminal_evidence: "explicit_error" | "input_required" | "unknown" }>();
   for (const event of calls) {
@@ -1297,12 +1322,12 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       previous_period_active_accounts: previousPeriodAccounts.size,
       new_accounts: newAccounts,
       returning_accounts: returningAccounts,
-      classification_status: historyCapped || historyResult.error ? "insufficient_data" : "available",
+      classification_status: historyFailed ? "insufficient_data" : "available",
       growth,
       client_breakdown: clientBreakdown,
       top_accounts: topAccounts,
       identity_coverage: eligibleAccountEvents ? resolverLinkedEvents / eligibleAccountEvents : null,
-      limitation: historyCapped || historyResult.error
+      limitation: historyFailed
         ? "New versus returning classification is unavailable because the bounded history scan was incomplete."
         : "Account identity is resolver-linked and privacy-safe; MCP client names are optional self-reported metadata. Account names are not available from MCP itself.",
     },
@@ -1316,7 +1341,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       trend: capabilityTrend,
       reliability: capabilityReliability,
       tool_details: toolDetails,
-      limitation: historyCapped || historyResult.error
+      limitation: historyFailed
         ? "The selected-period tool view is complete, but previous-period comparison is limited by the bounded history scan."
         : "Tool activity is observed at the instrumented server boundary; calls that never reach the server are not included.",
     },

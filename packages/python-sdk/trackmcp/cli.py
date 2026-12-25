@@ -35,7 +35,17 @@ def _request(base: str, path: str, payload: Optional[Dict[str, Any]] = None, aut
         f"{base.rstrip('/')}{path}",
         data=body,
         method="POST" if body is not None else "GET",
-        headers={"Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **({"Authorization": f"Bearer {authorization}"} if authorization else {})},
+        headers={
+            "Accept": "application/json",
+            # The public edge blocks default library user agents (Cloudflare error 1010
+            # for Python-urllib/...), which made `trackmcp init` fail for every user with
+            # a misleading "check your network" message. Send an explicit, allow-listed
+            # agent instead. client.py still sends a browser-like agent as a workaround
+            # for the same edge rule; that should be replaced once the rule is fixed.
+            "User-Agent": f"trackmcp-cli/{CLIENT_VERSION}",
+            **({"Content-Type": "application/json"} if body is not None else {}),
+            **({"Authorization": f"Bearer {authorization}"} if authorization else {}),
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -48,8 +58,22 @@ def _request(base: str, path: str, payload: Optional[Dict[str, Any]] = None, aut
             body = {}
         body.setdefault("status_code", error.code)
         return body
-    except urllib.error.URLError:
-        return {"status_code": 0, "network_error": True}
+    except urllib.error.URLError as error:
+        return {"status_code": 0, "network_error": True, "error": str(getattr(error, "reason", error))}
+
+
+def _failure_detail(result: Dict[str, Any]) -> str:
+    """One line a developer can act on, never a bare traceback."""
+    status_code = result.get("status_code")
+    if result.get("network_error") or status_code == 0:
+        reason = result.get("error") or "connection failed"
+        return f"the TrackMCP API could not be reached ({reason})"
+    detail = result.get("detail") or result.get("error") or result.get("message") or ""
+    if isinstance(detail, dict):
+        detail = json.dumps(detail)
+    detail = str(detail).strip()
+    suffix = f": {detail}" if detail else ""
+    return f"the TrackMCP API returned HTTP {status_code}{suffix}"
 
 
 def _read_key(path: Path) -> Optional[str]:
@@ -118,7 +142,7 @@ def _init(args: argparse.Namespace) -> int:
         "sdk_package": "trackmcp",
     })
     if not session.get("device_code") or not session.get("user_code") or not session.get("verification_uri"):
-        print("Could not start TrackMCP authorization. Check your network and try again.", file=sys.stderr)
+        print(f"Could not start TrackMCP authorization because {_failure_detail(session)}.", file=sys.stderr)
         return 1
 
     print(f"\nOpen this URL to authorize TrackMCP:\n{session['verification_uri']}\n")
@@ -129,14 +153,22 @@ def _init(args: argparse.Namespace) -> int:
 
     deadline = time.time() + min(600, max(60, int(session.get("expires_in", 600))))
     interval = max(1, min(30, int(session.get("interval", 5))))
+    consecutive_failures = 0
     while time.time() < deadline:
         time.sleep(interval)
         result = _request(base, "/api/v1/cli/device/sessions/poll", {"device_code": session["device_code"]})
         status = result.get("status")
         if status in {"authorization_pending", "slow_down"}:
+            consecutive_failures = 0
             interval = max(interval, int(result.get("interval", 5)))
             continue
         if status != "approved":
+            if not status and (result.get("status_code") or result.get("network_error")):
+                consecutive_failures += 1
+                if consecutive_failures < 3:
+                    continue
+                print(f"TrackMCP authorization stopped because {_failure_detail(result)}.", file=sys.stderr)
+                return 1
             print(f"TrackMCP authorization was not completed ({status or 'unavailable'}).", file=sys.stderr)
             return 1
         break
@@ -150,7 +182,7 @@ def _init(args: argparse.Namespace) -> int:
     })
     key = redeemed.get("api_key")
     if not isinstance(key, str) or not key.startswith("tmcp_"):
-        print("TrackMCP could not finish the connection. Run trackmcp init again to retry.", file=sys.stderr)
+        print(f"TrackMCP could not finish the connection because {_failure_detail(redeemed)}. Run trackmcp init again to retry.", file=sys.stderr)
         return 1
     _write_key(env_path, key)
     print(f"Saved TRACKMCP_KEY to {env_path} with restrictive permissions.")
@@ -174,6 +206,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _init(args)
         except KeyboardInterrupt:
             print("\nTrackMCP authorization cancelled. No credential was written.", file=sys.stderr)
+            return 1
+        except Exception as error:  # never traceback at the developer
+            print(f"TrackMCP init failed: {type(error).__name__}: {error}", file=sys.stderr)
             return 1
     if args.command == "doctor":
         print(f"Python: {sys.version.split()[0]}")

@@ -48,8 +48,8 @@ export default function DocsPage() {
           approval flow only when no key is configured. After approval it writes the key
           locally and prints the next server snippet. The npm package itself remains
           intentionally silent and never opens a browser during installation.
-          The CLI and SDK are versioned independently: the current CLI is 0.1.15 and the
-          current TypeScript SDK is 0.1.28; the one-command setup always uses the latest
+          The CLI and SDK are versioned independently: the current CLI is 0.1.17 and the
+          current TypeScript SDK is 0.1.29; the one-command setup always uses the latest
           published CLI unless you intentionally pin a version. Source fixes are grouped
           into reviewed release trains; a small dashboard or documentation change does
           not consume an npm or PyPI version. Package publication is reserved for a
@@ -75,7 +75,7 @@ export default withTrackMCP(server, {
   service: "acme-mcp-server",
   environment: "production",
   server_version: "2026.10.26", // bounded release metadata (optional)
-  sdk_version: "0.1.28",         // reviewed SDK release metadata (optional)
+  sdk_version: "0.1.29",         // reviewed SDK release metadata (optional)
   deployment_id: "deploy-42",    // bounded release metadata (optional)
 });`}</Code>
         <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-[0.08em] text-faint">Python activation and wrapper</p>
@@ -88,16 +88,19 @@ trackmcp init --no-browser
 trackmcp doctor
 
 import os
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from trackmcp import with_trackmcp
 
-server = FastMCP("acme-mcp-server")
+server = MCPServer("acme-mcp-server")
 app = with_trackmcp(
     server,
     api_key=os.environ["TRACKMCP_KEY"],
     service="acme-mcp-server",
     environment="production",
 )`}</Code>
+        <Para>
+          A plain <Inline>pip install trackmcp</Inline> pulls the current MCP SDK, which is 2.x, where the server class is <Inline>MCPServer</Inline>. If your server still imports <Inline>FastMCP</Inline> from the 1.x line, install <Inline>{`python3 -m pip install "trackmcp[fastmcp]"`}</Inline>, which pins the SDK below 2, and keep your existing import.
+        </Para>
         <Para>
           Python follows the same terminal-first activation path through <Inline>trackmcp init</Inline>; do not paste the TypeScript wrapper into a Python server.
           The SDK and CLI remain separate packages: install the Python package with your

@@ -2,6 +2,23 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+// A dashboard read must always end in something a person can act on. A proxy or
+// edge error page is HTML, and parsing it as JSON threw "Unexpected token '<'"
+// at the user; a request that never settles left the panel spinning forever.
+const DASHBOARD_TIMEOUT_MS = 20_000;
+async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, { ...(init ?? {}), signal: AbortSignal.timeout(DASHBOARD_TIMEOUT_MS) });
+}
+async function readApiJson<T>(response: Response, fallback: string): Promise<T> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(response.ok
+      ? `${fallback} The server sent a response this page could not read.`
+      : `${fallback} The server returned ${response.status}. Try again in a moment.`);
+  }
+  return (await response.json()) as T;
+}
 import { Loader2, RefreshCw } from "lucide-react";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { DashboardApp } from "@/components/dashboard/DashboardApp";
@@ -46,8 +63,8 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
 
   const loadAccount = useCallback(async (workspaceId?: string): Promise<Account> => {
     const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
-    const response = await fetch(`/api/v1/account/workspace${query}`, { cache: "no-store" });
-    const body = await response.json();
+    const response = await apiFetch(`/api/v1/account/workspace${query}`, { cache: "no-store" });
+    const body = await readApiJson<Account & { error?: string }>(response, "Could not load your workspace.");
     if (!response.ok) {
       const error = new Error(body.error || "Could not load your workspace.") as Error & { status?: number };
       error.status = response.status;
@@ -63,8 +80,8 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
       const custom = days.match(/^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
       const rangeQuery = custom ? `from=${custom[1]}&to=${custom[2]}` : `days=${encodeURIComponent(days)}`;
       const scope = workspaceId ? `&workspace_id=${encodeURIComponent(workspaceId)}` : "";
-      const response = await fetch(`/api/v1/analytics?${rangeQuery}${scope}`, { cache: "no-store" });
-      const body = await response.json();
+      const response = await apiFetch(`/api/v1/analytics?${rangeQuery}${scope}`, { cache: "no-store" });
+      const body = await readApiJson<Analytics & { error?: string }>(response, "Could not load analytics.");
       if (!response.ok) {
         trackActivationEvent("first_event_check_result", {
           result: response.status === 401 || response.status === 403 ? "unauthorized" : "retryable_error",
@@ -83,8 +100,8 @@ export function DashboardPageContent({ initialView = "overview" }: { initialView
     const custom = days.match(/^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
     const rangeQuery = custom ? `from=${custom[1]}&to=${custom[2]}` : `days=${encodeURIComponent(days)}`;
     const scope = workspaceId ? `&workspace_id=${encodeURIComponent(workspaceId)}` : "";
-    const response = await fetch(`/api/v1/tool-quality?${rangeQuery}${scope}`, { cache: "no-store" });
-    const body = await response.json();
+    const response = await apiFetch(`/api/v1/tool-quality?${rangeQuery}${scope}`, { cache: "no-store" });
+    const body = await readApiJson<ToolQualityResponse & { error?: string }>(response, "Could not load tool-quality analytics.");
     if (!response.ok) throw new Error(body.error || "Could not load tool-quality analytics.");
     setToolQuality(body);
   }, []);

@@ -27,6 +27,7 @@ const snapshot = {
 
 function fakeAdmin(source = snapshot) {
   return {
+    rpc: async () => ({ data: null, error: null }),
     from(table) {
       if (table === "trackmcp_api_keys") return { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: { workspace_id: workspace, revoked_at: null }, error: null }) };
       const query = {

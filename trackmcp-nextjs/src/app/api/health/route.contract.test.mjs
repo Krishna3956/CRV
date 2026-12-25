@@ -9,7 +9,31 @@ test("health exposes only bounded non-secret runtime identity", async () => {
     const response = await GET();
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await response.json(), { status: "ok", release_sha: "a".repeat(40) });
+    const body = await response.json();
+    assert.equal(body.status, "ok");
+    assert.equal(body.release_sha, "a".repeat(40));
+    for (const key of ["rss_mb", "heap_used_mb", "heap_total_mb", "heap_limit_mb"]) {
+      assert.ok(Number.isInteger(body.memory[key]), `${key} must be an integer`);
+      assert.ok(body.memory[key] >= 0, `${key} must not be negative`);
+    }
+    assert.ok(Number.isInteger(body.uptime_s) && body.uptime_s >= 0);
+    assert.ok(body.memory.heap_limit_mb > 0);
+    assert.ok(body.memory.external_mb >= 0);
+    assert.ok(body.memory.array_buffers_mb >= 0);
+    assert.ok(body.node_options === null || typeof body.node_options === "string");
+    assert.equal(typeof body.instance, "string");
+    assert.ok(Array.isArray(body.spaces) && body.spaces.length > 0);
+    for (const space of body.spaces) {
+      assert.equal(typeof space.name, "string");
+      assert.ok(Number.isInteger(space.size_mb) && space.size_mb >= 0);
+      assert.ok(Number.isInteger(space.used_mb) && space.used_mb >= 0);
+    }
+    assert.ok(body.requests && typeof body.requests === "object");
+    assert.ok(Array.isArray(body.samples) && body.samples.length > 0 && body.samples.length <= 24);
+    for (const sample of body.samples) {
+      assert.ok(Number.isInteger(sample.uptime_s) && Number.isInteger(sample.heap_used_mb));
+    }
+    assert.deepEqual(Object.keys(body).sort(), ["instance", "memory", "node_options", "release_sha", "requests", "samples", "spaces", "status", "uptime_s"]);
   } finally {
     if (previous === undefined) delete process.env.TRACKMCP_RELEASE_SHA;
     else process.env.TRACKMCP_RELEASE_SHA = previous;
@@ -20,7 +44,10 @@ test("health does not claim an invalid or missing release identity", async () =>
   const previous = process.env.TRACKMCP_RELEASE_SHA;
   delete process.env.TRACKMCP_RELEASE_SHA;
   try {
-    assert.deepEqual(await (await GET()).json(), { status: "ok", release_sha: "unknown" });
+    const body = await (await GET()).json();
+    assert.equal(body.status, "ok");
+    assert.equal(body.release_sha, "unknown");
+    assert.ok(Number.isInteger(body.memory.heap_used_mb));
   } finally {
     if (previous === undefined) delete process.env.TRACKMCP_RELEASE_SHA;
     else process.env.TRACKMCP_RELEASE_SHA = previous;

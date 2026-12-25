@@ -4,6 +4,55 @@ import { createAnalyticsHandler } from "./handlers.ts";
 
 function fakeAdmin(rows, refreshRows = []) {
   return {
+    // The history aggregate is a database function. This double derives it
+    // from the same fixture rows the row scan used to read, so the tests keep
+    // asserting the behaviour rather than a stub: first-seen per identity,
+    // accounts active in the previous period, and the weekly account buckets.
+    rpc: async (fn, args = {}) => {
+      if (fn !== "trackmcp_analytics_history_rollup") return { data: null, error: null };
+      const version = "sha256-v1";
+      const keyOf = (row) => (row.account_identity_source === "resolver" && typeof row.account_key === "string" && row.account_key
+        ? `${version}:${row.account_key}`
+        : null);
+      const periodStart = Date.parse(args.p_period_start);
+      const monday = (iso) => {
+        const d = new Date(iso);
+        const day = (d.getUTCDay() + 6) % 7;
+        return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
+      };
+      const first_seen = {};
+      const previous_accounts = new Set();
+      const current_week_accounts = {};
+      const weekAccounts = {};
+      let previous_tool_calls = 0;
+      const previous_protocol_by_method = {};
+      for (const row of rows) {
+        const key = keyOf(row);
+        if (!key) continue;
+        const at = Date.parse(row.started_at);
+        if (!(key in first_seen) || Date.parse(first_seen[key]) > at) first_seen[key] = new Date(at).toISOString();
+        if (at < periodStart) {
+          previous_accounts.add(key);
+          if (row.event_type === "tool_call") previous_tool_calls += 1;
+          if (row.mcp_method) previous_protocol_by_method[row.mcp_method] = (previous_protocol_by_method[row.mcp_method] || 0) + 1;
+        } else {
+          const bucket = monday(row.started_at);
+          weekAccounts[bucket] = weekAccounts[bucket] || new Set();
+          weekAccounts[bucket].add(key);
+        }
+      }
+      for (const [bucket, accounts] of Object.entries(weekAccounts)) current_week_accounts[bucket] = accounts.size;
+      return {
+        data: {
+          first_seen,
+          previous_accounts: [...previous_accounts],
+          previous_tool_calls,
+          current_week_accounts,
+          previous_protocol_by_method,
+        },
+        error: null,
+      };
+    },
     from(table) {
       if (table === "trackmcp_api_keys") {
         return { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: { workspace_id: "workspace-a", revoked_at: null }, error: null }) };
@@ -90,6 +139,7 @@ test("analytics authenticates again before serving a cached projection after rev
   let revoked = false;
   const base = fakeAdmin([event({ event_id: "revocation-cache" })]);
   const admin = {
+    rpc: (...args) => base.rpc(...args),
     from(table) {
       if (table !== "trackmcp_api_keys") return base.from(table);
       return { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: { workspace_id: "workspace-a", revoked_at: revoked ? "2026-10-29T00:00:00Z" : null }, error: null }) };

@@ -135,7 +135,7 @@ app.run()`}</Code>
     max_payload_bytes=32768,         # final serialized payload budget
     transport="streamable_http",     # stdio | streamable_http | sse | custom
     server_version="2026.10.26",      # bounded release metadata (optional)
-    sdk_version="0.1.20",             # bounded release metadata (optional)
+    sdk_version="0.1.21",             # bounded release metadata (optional)
     deployment_id="deploy-42",        # bounded release metadata (optional)
     endpoint="https://trackmcp.com/api/v1/ingest",  # compatible ingest endpoint override
 )`}</Code>
@@ -217,6 +217,18 @@ app.trackmcp.record_transport_failure("transport_error")`}</Code>
             configuration reference
           </a>{" "}
           for the full privacy and payload limits.
+        </Para>
+      </DocSection>
+
+      <DocSection id="local-spool" title="Undelivered events on disk">
+        <Para>
+          To survive a crash or an outage, the SDK keeps a bounded local spool of events it
+          has not delivered yet, in <Inline>$TRACKMCP_SPOOL_DIR</Inline> or{" "}
+          <Inline>~/.trackmcp</Inline>. The directory is created <Inline>0700</Inline> and the
+          file <Inline>0600</Inline>, it is capped like the in-memory queue, and it holds only
+          what your payload policy already allows - metadata in the default mode. Turn it off
+          with <Inline>spool=False</Inline>, or choose the file with{" "}
+          <Inline>spool_path</Inline>.
         </Para>
       </DocSection>
 
