@@ -1413,11 +1413,17 @@ export function DashboardApp({
   const view = controlledView ?? internalView;
   const hasActiveKey = keys.some((key) => !key.revoked_at);
   const isExample = dataMode === "example";
+  // Example data is scaled from the selected period, but a custom range is not
+  // a day count. Without this guard the demo numbers came out as NaN.
+  const examplePeriodDays = (() => {
+    const days = Number(range);
+    return Number.isFinite(days) && days > 0 ? days : 30;
+  })();
   const displayedAnalytics = isExample
-    ? exampleAnalytics(Number(range))
+    ? exampleAnalytics(examplePeriodDays)
     : analytics;
   const displayedQuality = isExample
-    ? exampleQuality(Number(range))
+    ? exampleQuality(examplePeriodDays)
     : toolQuality;
   const workspaceId = workspace?.id || null;
   const alertScopeKey = `${dataMode}:${workspaceId || "none"}:${hasActiveKey}:${alertReloadToken}`;
@@ -1736,7 +1742,7 @@ export function DashboardApp({
         (sidebarCollapsed ? "lg:pl-[68px]" : "lg:pl-[248px]") +
         " lg:pt-[52px]"
       }>
-        <header data-site-nav className={preview ? "absolute left-0 right-0 top-0 z-40 flex min-h-[52px] flex-wrap items-center justify-between gap-2 border-b border-line bg-white/95 px-4 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] backdrop-blur sm:px-8 lg:h-[52px] lg:flex-nowrap lg:py-0" : "fixed left-0 right-0 top-0 z-40 flex min-h-[52px] flex-wrap items-center justify-between gap-2 border-b border-line bg-white/95 px-4 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] backdrop-blur sm:px-8 lg:h-[52px] lg:flex-nowrap lg:py-0"}>
+        <header data-site-nav className={preview ? "absolute left-0 right-0 top-0 z-40 flex min-h-[52px] flex-wrap items-center justify-between gap-2 bg-white/95 px-4 py-2 backdrop-blur sm:px-8 lg:h-[52px] lg:flex-nowrap lg:py-0" : "fixed left-0 right-0 top-0 z-40 flex min-h-[52px] flex-wrap items-center justify-between gap-2 bg-white/95 px-4 py-2 backdrop-blur sm:px-8 lg:h-[52px] lg:flex-nowrap lg:py-0"}>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <TrackMCPLogo asLink={false} mark size="footer" variant="green" />
             {!preview && <button
@@ -1795,7 +1801,7 @@ export function DashboardApp({
           className="mx-auto max-w-[1440px] px-5 py-6 sm:px-8 sm:py-8"
           style={preview ? { zoom: 0.875 } : undefined}
         >
-          {error && (
+          {error && !isExample && (
             <ErrorBanner message={error} onRetry={retryError} retryLabel={retryErrorLabel} />
           )}
           {newKey && (
@@ -1806,7 +1812,7 @@ export function DashboardApp({
               keys={keys}
               workspaceId={workspace?.id || null}
               analytics={analytics}
-              error={error}
+              error={isExample ? "" : error}
               working={working}
               onCreateWorkspace={onCreateWorkspace}
               onGenerateKey={onGenerateKey}
@@ -1999,45 +2005,51 @@ function DataModeToggle({
   onChange: (dataMode: DataMode) => void;
 }) {
   return (
-    <div className="flex shrink-0 flex-col items-start gap-0.5 whitespace-nowrap">
-    <div className="flex items-center gap-1.5" role="group" aria-label="Data source">
+    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
       <span className="hidden text-[11px] font-semibold text-faint sm:inline">Data</span>
-      <div className="inline-flex rounded-lg border border-line bg-white p-0.5">
-        <button
-          type="button"
-          aria-pressed={dataMode === "my"}
-          aria-label="Show live workspace data"
-          title="Your workspace — show my server data"
-          onClick={() => onChange("my")}
-          className={
-            "cursor-pointer rounded-md px-3 py-2 text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand " +
-            (dataMode === "my"
-              ? "bg-brand-strong text-white"
-              : "text-muted hover:bg-paper hover:text-ink")
-          }
+      <div className="flex items-center gap-1.5" role="group" aria-label="Data source">
+        {/* Both labels keep the same width, so switching mode cannot resize the
+            control or move it. */}
+        <div className="inline-flex rounded-lg border border-line bg-white p-0.5">
+          <button
+            type="button"
+            aria-pressed={dataMode === "my"}
+            aria-label="Show live workspace data"
+            title="Your workspace — show my server data"
+            onClick={() => onChange("my")}
+            className={
+              "w-[72px] cursor-pointer rounded-md py-2 text-center text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand " +
+              (dataMode === "my"
+                ? "bg-brand-strong text-white"
+                : "text-muted hover:bg-paper hover:text-ink")
+            }
+          >
+            Live
+          </button>
+          <button
+            type="button"
+            aria-pressed={dataMode === "example"}
+            aria-label="Explore guided example data"
+            title="Guided example only — not live workspace data"
+            onClick={() => onChange("example")}
+            className={
+              "w-[72px] cursor-pointer rounded-md py-2 text-center text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand " +
+              (dataMode === "example"
+                ? "bg-brand text-white"
+                : "text-brand-strong hover:bg-brand-soft")
+            }
+          >
+            Explore
+          </button>
+        </div>
+        {/* The caption sits in a fixed slot so its length never shifts the control. */}
+        <span
+          className={"hidden w-[250px] shrink-0 text-[10px] font-normal sm:inline-block " + (dataMode === "example" ? "text-brand-strong" : "text-faint")}
+          aria-live="polite"
         >
-          Live
-        </button>
-        <button
-          type="button"
-          aria-pressed={dataMode === "example"}
-          aria-label="Explore guided example data"
-          title="Guided example only — not live workspace data"
-          onClick={() => onChange("example")}
-          className={
-            "cursor-pointer rounded-md px-3 py-2 text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand " +
-            (dataMode === "example"
-              ? "bg-brand text-white"
-              : "text-brand-strong hover:bg-brand-soft")
-          }
-        >
-          Explore
-        </button>
+          {dataMode === "my" ? "Viewing your live workspace data" : "Viewing guided example data, not your workspace"}
+        </span>
       </div>
-    </div>
-    <p className={"pl-0.5 text-[10px] font-normal " + (dataMode === "example" ? "text-brand-strong" : "text-faint")} aria-live="polite">
-      {dataMode === "my" ? "Viewing your live workspace data" : "Viewing guided example data, not your workspace"}
-    </p>
     </div>
   );
 }
