@@ -89,23 +89,19 @@ export async function POST(req: Request) {
   try {
     // Ask for the new row's id back: the confirmation screen needs it to issue
     // a withdrawal for exactly this listing and nothing else.
-    const inserted = await supabase
-      .from("mcp_tools")
-      .insert({
-        github_url: url,
-        repo_name: repoData.name,
-        description: repoData.description,
-        stars: repoData.stargazers_count,
-        language: repoData.language,
-        topics: repoData.topics,
-        last_updated: repoData.updated_at,
-        status: "pending",
-        submitter_email: email || null,
-        wants_featured: wantsFeatured,
-        submission_attribution: attribution,
-      })
-      .select("id")
-      .maybeSingle();
+    const inserted = await supabase.from("mcp_tools").insert({
+      github_url: url,
+      repo_name: repoData.name,
+      description: repoData.description,
+      stars: repoData.stargazers_count,
+      language: repoData.language,
+      topics: repoData.topics,
+      last_updated: repoData.updated_at,
+      status: "pending",
+      submitter_email: email || null,
+      wants_featured: wantsFeatured,
+      submission_attribution: attribution,
+    }).select("id").maybeSingle();
     error = inserted.error;
     insertedId = typeof inserted.data?.id === "string" ? inserted.data.id : "";
   } catch (insertError) {
