@@ -417,6 +417,10 @@ const EXIT_FLUSH_RETRY_MS = 100;
 type ExitFlushable = {
   flush(): Promise<void>;
   queueDepth(): number;
+  /* Everything this client still owes: the queue plus any batch already handed
+     to a request. The exit path must persist the second one too - it is the one
+     that disappears when the host stops the process mid-flight. */
+  pendingCount(): number;
   persistQueue(): number;
   clearSpool(): void;
 };
@@ -436,9 +440,9 @@ function sleepFor(ms: number): Promise<void> {
    flush() call sends one batch and stops; during an outage it requeues and
    returns, so a one-shot flush on exit loses everything after the first batch. */
 async function drainForExit(client: ExitFlushable, deadline: number): Promise<void> {
-  while (client.queueDepth() > 0 && Date.now() < deadline) {
+  while (client.pendingCount() > 0 && Date.now() < deadline) {
     await Promise.race([client.flush(), sleepFor(Math.max(0, deadline - Date.now()))]);
-    if (client.queueDepth() > 0 && Date.now() < deadline) await sleepFor(Math.min(EXIT_FLUSH_RETRY_MS, Math.max(0, deadline - Date.now())));
+    if (client.pendingCount() > 0 && Date.now() < deadline) await sleepFor(Math.min(EXIT_FLUSH_RETRY_MS, Math.max(0, deadline - Date.now())));
   }
 }
 
@@ -452,12 +456,14 @@ async function flushAndPersistAll(deadline: number): Promise<number> {
   // next run delivers it instead of losing it.
   let spooled = 0;
   for (const client of pending) {
-    if (client.queueDepth() > 0) spooled += client.persistQueue();
+    // Persist even when the queue looks empty: a batch already in flight has
+    // left the queue, and that is exactly the batch an outage strands.
+    if (client.pendingCount() > 0) spooled += client.persistQueue();
   }
   await Promise.allSettled(pending.map((client) => drainForExit(client, deadline)));
   // Anything delivered is no longer owed to the next run.
   for (const client of pending) {
-    if (client.queueDepth() === 0) client.clearSpool();
+    if (client.pendingCount() === 0) client.clearSpool();
   }
   return spooled;
 }
@@ -497,6 +503,9 @@ export class TrackMCPClient {
   private readonly intentTools = new Set<string>();
   private timer?: NodeJS.Timeout;
   private flushing?: Promise<void>;
+  /* The batch currently handed to a request. It has left the queue but is not
+     delivered, so it is still owed to the next run if this process exits now. */
+  private inFlightEvents: TrackMCPEvent[] = [];
 
   constructor(options: TrackMCPOptions) {
     const apiKey = typeof options.apiKey === "string" && options.apiKey.trim() ? options.apiKey.trim() : undefined;
@@ -818,6 +827,10 @@ export class TrackMCPClient {
   }
 
   /** Undelivered events still held in memory. */
+  pendingCount(): number {
+    return this.inFlightEvents.length + this.queue.length;
+  }
+
   queueDepth(): number {
     return this.queue.length;
   }
@@ -838,8 +851,9 @@ export class TrackMCPClient {
   /** Persist the undelivered queue so the next run can deliver it. */
   persistQueue(): number {
     const file = this.spoolFile();
-    if (!file || this.queue.length === 0) return 0;
-    const events = this.queue.slice(0, this.options.maxQueueEvents);
+    const owed = [...this.inFlightEvents, ...this.queue];
+    if (!file || owed.length === 0) return 0;
+    const events = owed.slice(0, this.options.maxQueueEvents);
     try {
       mkdirSync(dirname(file), { recursive: true });
       const temp = `${file}.${process.pid}.tmp`;
@@ -954,6 +968,7 @@ export class TrackMCPClient {
   async flush(): Promise<void> {
     if (this.options.disabled || this.flushing || this.queue.length === 0) return this.flushing || Promise.resolve();
     const events = this.queue.splice(0, this.options.maxBatchSize);
+    this.inFlightEvents = events;
     this.queueBytes = Math.max(0, this.queueBytes - events.reduce((total, event) => total + payloadByteLength(event), 0));
     let delivered = false;
     this.flushing = fetch(this.options.endpoint, {
@@ -973,16 +988,24 @@ export class TrackMCPClient {
         const kind = await responseErrorKind(response);
         const retrying = shouldRetry(kind);
         this.emitDiagnostic({ kind, status: response.status, retrying });
-        if (retrying) for (const event of events) this.enqueue(event);
+        // Hand the batch back to the queue before it can be counted twice: it is
+        // owed once, either in flight or queued, never both, or the spool would
+        // carry duplicates.
+        if (retrying) {
+          this.inFlightEvents = [];
+          for (const event of events) this.enqueue(event);
+        }
       })
       .catch((error: unknown) => {
         const kind: TrackMCPDeliveryErrorKind = error && typeof error === "object" && "name" in error && (error as { name?: unknown }).name === "AbortError" ? "aborted" : "network_error";
         this.emitDiagnostic({ kind, retrying: true });
         // Analytics must never affect the user's MCP server. Requeue within the same bounds.
+        this.inFlightEvents = [];
         for (const event of events) this.enqueue(event);
       })
       .finally(() => {
         this.flushing = undefined;
+        this.inFlightEvents = [];
         if (this.queue.length === 0) clientsWithPendingEvents.delete(this);
         if (delivered && this.queue.length >= this.options.maxBatchSize) void this.flush();
       });
