@@ -9,6 +9,14 @@ evidence aid for follow-up work.
 
 This manifest separates the intended Founder OS release from unrelated local
 work. It is a review aid, not a commit instruction.
+
+## Prepared release train - 2026-12-25
+
+Prepared, not published: `@trackmcp/sdk@0.1.29`, `@trackmcp/cli@0.1.17`, and
+`trackmcp==0.1.21`. The SDK carries the in-flight batch persist fix. The CLI carries
+the proxy argv fix and the `trackmcp-cli` User-Agent; the Python package carries
+the spool recovery fix. Publication is the gated `publish.yml` dispatch and
+happens only after the deployed image is confirmed healthy.
 Path-level reconciliation is maintained in `FOUNDER-OS-FILE-OWNERSHIP.md` and
 the current out-of-scope disposition is maintained in
 `FOUNDER-OS-REVIEW-BOUNDARY.md`.

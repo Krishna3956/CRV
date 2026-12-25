@@ -8,10 +8,24 @@ import { NextResponse } from "next/server.js";
  */
 export function GET() {
   const releaseSha = process.env.TRACKMCP_RELEASE_SHA;
+  // Three integers, no configuration and no customer data. A process that dies
+  // at the heap ceiling is otherwise indistinguishable from one that dies in a
+  // single request: the only memory evidence today is a GC dump written at the
+  // moment of death. Polled over a few minutes these numbers say whether the
+  // heap climbs steadily from boot or jumps, which is the difference between a
+  // leak and a spike.
+  const usage = process.memoryUsage();
+  const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
   return NextResponse.json(
     {
       status: "ok",
       release_sha: typeof releaseSha === "string" && /^[0-9a-f]{40}$/.test(releaseSha) ? releaseSha : "unknown",
+      memory: {
+        rss_mb: megabytes(usage.rss),
+        heap_used_mb: megabytes(usage.heapUsed),
+        heap_total_mb: megabytes(usage.heapTotal),
+      },
+      uptime_s: Math.round(process.uptime()),
     },
     { headers: { "cache-control": "no-store" } },
   );

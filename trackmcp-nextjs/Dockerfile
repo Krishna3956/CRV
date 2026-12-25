@@ -35,7 +35,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # ---- runner: minimal image that runs the standalone server ----
-FROM node:22-alpine AS runner
+# The runner is glibc, not musl. The app segfaults (exit 139) roughly every
+# 5-15 minutes on the Alpine runner, at both heap ceilings, across two images,
+# with no native application module and no V8 abort message. musl gives worker
+# threads a 128KB stack where glibc gives 8MB, and a blown stack is SIGSEGV
+# with no JavaScript error - which is exactly the signature. The builder stays
+# on Alpine: this change should move one variable, the runtime libc.
+FROM node:22-slim AS runner
 WORKDIR /app
 ARG TRACKMCP_RELEASE_SHA
 ENV NODE_ENV=production
@@ -48,8 +54,8 @@ ENV HOSTNAME=0.0.0.0
 ENV TRACKMCP_ENABLE_REFRESH_JOBS=true
 ENV TRACKMCP_RELEASE_SHA=$TRACKMCP_RELEASE_SHA
 
-RUN addgroup --system --gid 1001 nodejs \
-  && adduser --system --uid 1001 nextjs
+RUN groupadd --system --gid 1001 nodejs \
+  && useradd --system --uid 1001 --gid nodejs nextjs
 
 # Standalone server + traced node_modules
 COPY --from=builder /app/.next/standalone ./
