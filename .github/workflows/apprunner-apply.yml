@@ -69,3 +69,4 @@ jobs:
  sleep 15
  done
  aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1 --query 'Service.{Status:Status,Instance:InstanceConfiguration,HealthCheck:HealthCheckConfiguration,Env:SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables}' --output json
+# ci: retrigger after flaky test:package-consumers
