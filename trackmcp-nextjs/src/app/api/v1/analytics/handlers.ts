@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { getSupabaseServer } from "../../../../lib/auth/supabase-server.ts";
 import { getSupabaseAdmin } from "../../../../lib/repository/supabase.ts";
 import { hashTrackMCPKey } from "../../../../lib/telemetry/keys.ts";
+import { collectDegradedReads } from "../../../../lib/telemetry/read-degradation.ts";
 import type { CatalogTool, CompletionSource, CorrelationQuality } from "../../../../lib/telemetry/analytics-types.ts";
 import { completedForEvents, completionSourceForEvents, correlationQualityForEvents, isWorkflowLifecycleEvent, percentile } from "../../../../lib/telemetry/analytics.ts";
 import { TRACKMCP_ACCOUNT_IDENTITY_VERSION, type CanonicalTrackMCPEvent, type TrackMCPCorrelationHandleSource, type TrackMCPIntentSource, type TrackMCPObservationSource, type TrackMCPSessionIdSource } from "../../../../lib/telemetry/types.ts";
@@ -1242,6 +1243,29 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const correlationQuality: CorrelationQuality = correlationQualityForEvents(events);
   const handleSources = [...new Set(events.map((event) => event.correlation_handle_source).filter((source): source is TrackMCPCorrelationHandleSource => Boolean(source)))];
   const correlationHandleSource: TrackMCPCorrelationHandleSource | null = handleSources.length === 1 ? handleSources[0] : handleSources.length === 0 ? "missing" : null;
+  // A side read that failed for a reason we do not understand must not become an
+  // empty array inside a 200. An unknown read is reported as an incomplete one:
+  // the caller gets a status it cannot mistake for a real, smaller number, and the
+  // reads that failed are named so the cause is not a mystery next time.
+  const degradedReads = collectDegradedReads([
+    ["history", historyResult.error],
+    ["catalog_versions", catalogVersionsResult.error],
+    ["entity_reads", entityReadsResult.error],
+    ["refresh_jobs", refreshJobsResult.error],
+    ["durable_facts", durableFactsResult.error],
+    ["task_transitions", transitionResult.error],
+  ]);
+  if (degradedReads.length) {
+    return NextResponse.json(
+      {
+        error: "Analytics could not be completed for this period.",
+        degraded_reads: degradedReads,
+        generated_at: generatedAt,
+        window: { since, until },
+      },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
   const responseBody: Record<string, unknown> = { range_days: days, total_events: events.length, protocol_events: protocols.length, catalog_events: catalogs,
     protocol_versions: protocolVersions.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
     services: services.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
