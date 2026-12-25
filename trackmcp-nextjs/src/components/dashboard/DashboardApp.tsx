@@ -3185,6 +3185,15 @@ function Overview({
   onViewTrace: (sessionId: string, correlationHandle?: string | null) => void;
 }) {
   const totals = explicitOutcomeTotals(analytics);
+  // Servers built on the documented workflow() API report terminal states
+  // without ever reporting a start, so completed/(completed+failed) is the only
+  // rate the evidence supports. The helper says so rather than implying a start
+  // denominator that was never reported.
+  const terminalOutcomes = totals.completed + totals.failed;
+  // "Unknown client" is the bucket for sessions that sent no client name. It is
+  // not an assistant, so it is counted separately rather than inflating the KPI.
+  const namedClients = analytics.clients.filter((client) => client.name && client.name !== "Unknown client");
+  const unnamedClients = analytics.clients.filter((client) => !client.name || client.name === "Unknown client").reduce((total, client) => total + client.calls, 0);
   return (
     <div>
       <PageIntro
@@ -3197,10 +3206,14 @@ function Overview({
         <Kpi
           label="Assistants using your MCP"
           value={
-            analytics.clients.length ? fmt(analytics.clients.length) : "N/A"
+            namedClients.length ? fmt(namedClients.length) : "N/A"
           }
           icon={Users}
-          helper="Client names reported by observed sessions"
+          helper={
+            unnamedClients
+              ? `Client names reported by observed sessions · ${plural(unnamedClients, "call", "calls")} sent no client name`
+              : "Client names reported by observed sessions"
+          }
         />
         <Kpi
           label="Observed work"
@@ -3213,21 +3226,27 @@ function Overview({
           value={
             totals.started
               ? fmt(totals.completed) + " / " + fmt(totals.started)
-              : "N/A"
+              : terminalOutcomes
+                ? fmt(totals.completed) + " / " + fmt(terminalOutcomes)
+                : "N/A"
           }
           icon={Check}
           helper={
             totals.started
               ? "Reported completion · " +
                 percent(totals.completed / totals.started)
-              : "No explicit completion outcome data"
+              : terminalOutcomes
+                ? "Terminal outcomes only · " +
+                  percent(totals.completed / terminalOutcomes) +
+                  " · no starts reported"
+                : "No explicit completion outcome data"
           }
         />
       </div>
       <PeriodComparisonPanel analytics={analytics} />
       {analytics.founder_os && (
         <div className="mb-6">
-          <FounderOSSignalPanel aggregate={analytics.founder_os.facts} dataTrust={analytics.data_trust} />
+          <FounderOSSignalPanel aggregate={analytics.founder_os.facts} dataTrust={analytics.data_trust} explicit={analytics.outcome_activity} />
         </div>
       )}
       <div className="mb-6 border border-line bg-white">
@@ -3265,7 +3284,9 @@ function Overview({
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(310px,.7fr)]">
         <Panel
           title="Sessions in selected period"
-          subtitle="Observed sessions; open supporting evidence when you need more detail"
+          subtitle={analytics.workflows.length > 5
+            ? `${fmt(analytics.workflows.length)} observed sessions; showing the ${fmt(5)} most recent. Open supporting evidence for detail.`
+            : "Observed sessions; open supporting evidence when you need more detail"}
           action={{
             label: "View evidence",
             onClick: () => onViewChange("evidence"),
@@ -3433,10 +3454,18 @@ function DataTrustPanel({
 function FounderOSSignalPanel({
   aggregate,
   dataTrust,
+  explicit,
 }: {
   aggregate: NonNullable<Analytics["founder_os"]>["facts"];
   dataTrust?: Analytics["data_trust"];
+  explicit?: Analytics["outcome_activity"];
 }) {
+  const factTotal =
+    aggregate.outcomes.completed +
+    aggregate.outcomes.failed +
+    aggregate.outcomes.pending +
+    aggregate.outcomes.unknown +
+    aggregate.outcomes.not_observable;
   const outcomeLabels = [
     ["completed", "Completed"],
     ["failed", "Failed"],
@@ -3453,11 +3482,30 @@ function FounderOSSignalPanel({
   return (
     <Panel
       title="Outcome evidence"
-      subtitle="TrackMCP counts only outcomes your server explicitly reported. Unknown or missing outcomes are never counted as success."
+      subtitle={`The outcome state below is a per-event classification over ${fmt(factTotal)} events; the explicit outcomes block is what your server reported through the workflow API. Unknown or missing outcomes are never counted as success.`}
     >
+      {explicit && (
+        <div className="mb-5 border border-line bg-paper p-4">
+          <p className="dashboard-label text-faint">Explicit outcomes reported by your server</p>
+          <div className="mt-3 grid grid-cols-3 gap-3 sm:max-w-md">
+            <div>
+              <p className="text-lg font-semibold tracking-[-0.03em] text-ink">{fmt(explicit.completed)}</p>
+              <p className="mt-1 text-[11px] leading-tight text-muted">Completed</p>
+            </div>
+            <div>
+              <p className="text-lg font-semibold tracking-[-0.03em] text-ink">{fmt(explicit.failed)}</p>
+              <p className="mt-1 text-[11px] leading-tight text-muted">Failed</p>
+            </div>
+            <div>
+              <p className="text-lg font-semibold tracking-[-0.03em] text-ink">{explicit.completion_rate == null ? "N/A" : percent(explicit.completion_rate)}</p>
+              <p className="mt-1 text-[11px] leading-tight text-muted">Completion</p>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
         <div>
-          <p className="dashboard-label text-faint">Outcome state</p>
+          <p className="dashboard-label text-faint">Per-event classification ({fmt(factTotal)} events)</p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
             {outcomeLabels.map(([key, label]) => (
               <div key={key} className="border border-line bg-paper p-3">
@@ -4159,8 +4207,8 @@ function ResourcesPromptsView({
     <div>
       <PageIntro title="Resources & prompts" description="See which information and guided-help surfaces people use." question="What do people need most?" actions={pageControls} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Kpi label="Information lookups" value={activity ? fmt(activity.resource_reads) : "N/A"} icon={FileText} helper={activity ? `${fmt(activity.previous_period_resource_reads)} previous period · ${fmt(activity.resource_observations)} observed` : "Awaiting evidence"} />
-        <Kpi label="Guided-help requests" value={activity ? fmt(activity.prompt_calls) : "N/A"} icon={Activity} helper={activity ? `${fmt(activity.previous_period_prompt_calls)} previous period · ${fmt(activity.prompt_observations)} observed` : "Awaiting evidence"} />
+        <Kpi label="Information lookups" value={activity ? fmt(activity.resource_reads) : "N/A"} icon={FileText} helper={activity ? `${fmt(activity.previous_period_resource_reads)} previous period · ${fmt(activity.resource_observations)} events observed` : "Awaiting evidence"} />
+        <Kpi label="Guided-help requests" value={activity ? fmt(activity.prompt_calls) : "N/A"} icon={Activity} helper={activity ? `${fmt(activity.previous_period_prompt_calls)} previous period · ${fmt(activity.prompt_observations)} events observed` : "Awaiting evidence"} />
         <Kpi label="Guided-help completed" value={activity?.prompt_completion_rate == null ? "N/A" : `${Math.round(activity.prompt_completion_rate * 100)}%`} icon={Check} helper={activity?.prompt_stall_rate == null && activity?.prompt_error_rate == null ? "Explicit outcome evidence only" : `${percent(activity?.prompt_stall_rate ?? null)} needs input · ${percent(activity?.prompt_error_rate ?? null)} error`} />
       </div>
       {!surfaces && !activity && (
