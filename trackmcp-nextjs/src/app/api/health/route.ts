@@ -1,4 +1,5 @@
 import { appendFileSync, readFileSync } from "node:fs";
+import os from "node:os";
 import { recordRoute, routeCounts } from "../../../lib/diagnostics/route-counters.ts";
 import { getHeapSpaceStatistics, getHeapStatistics } from "node:v8";
 import { NextResponse } from "next/server.js";
@@ -38,7 +39,18 @@ type Diagnostics = {
 const diagnostics: Diagnostics = {
   samples: [],
   routes: new Map(),
-  instance: typeof process.env.HOSTNAME === "string" && process.env.HOSTNAME ? process.env.HOSTNAME.slice(0, 64) : "unknown",
+  // The Dockerfile pins HOSTNAME=0.0.0.0 for the standalone server, so the
+  // container hostname is the identity that actually distinguishes instances.
+  instance: (() => {
+    try {
+      const name = os.hostname();
+      if (name && name !== "0.0.0.0") return name.slice(0, 64);
+    } catch {
+      // Fall through to the environment.
+    }
+    const env = process.env.HOSTNAME;
+    return typeof env === "string" && env && env !== "0.0.0.0" ? env.slice(0, 64) : "unknown";
+  })(),
 };
 
 let hydrated = false;
