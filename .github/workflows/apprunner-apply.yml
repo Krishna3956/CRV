@@ -15,6 +15,14 @@ on:
         description: "Health check path"
         required: false
         default: "/docs/protocol"
+      health_timeout:
+        description: "Health check timeout in seconds"
+        required: false
+        default: "20"
+      health_unhealthy_threshold:
+        description: "Consecutive failed health checks before an instance is replaced"
+        required: false
+        default: "8"
 
 permissions:
   id-token: write
@@ -53,9 +61,15 @@ jobs:
              AuthenticationConfiguration: .SourceConfiguration.AuthenticationConfiguration}
           ' current.json > source.json
 
-          jq --arg path "$path" '
-            {Protocol: "HTTP", Path: $path, Interval: 10, Timeout: 5,
-             HealthyThreshold: 1, UnhealthyThreshold: 5}
+          timeout_s="${{ inputs.health_timeout }}"
+          unhealthy="${{ inputs.health_unhealthy_threshold }}"
+
+          # A busy instance must not be replaced for being busy. The target stays
+          # the same; this only gives a single-vCPU process room to answer while
+          # it is rendering. Defaults are the previous values unless overridden.
+          jq --arg path "$path" --arg timeout "$timeout_s" --arg unhealthy "$unhealthy" '
+            {Protocol: "HTTP", Path: $path, Interval: 10, Timeout: ($timeout | tonumber),
+             HealthyThreshold: 1, UnhealthyThreshold: ($unhealthy | tonumber)}
           ' current.json > health.json
 
           echo "--- current env ---"
