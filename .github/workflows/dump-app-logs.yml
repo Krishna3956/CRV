@@ -1,0 +1,75 @@
+name: Dump app logs
+
+# Writes the origin's log lines out in full, so a window can be analysed after
+# the fact instead of through a 200-event, 12000-character summary.
+#
+# The health check decides whether an instance is replaced, so the question is
+# how many probes arrived and never completed, per instance, per minute. An
+# arrival writes a line and a hang writes nothing, so both the arrival and the
+# completion carry a request id (`rid`): an arrival whose rid never completes is
+# a hang, and the lines that instance wrote just before it say what it was doing.
+#
+# Scheduled so the record exists across a restart; run by hand for a window.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How many minutes back to read"
+        required: false
+        default: "30"
+      pattern:
+        description: "CloudWatch filter pattern (empty for everything)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "*/10 * * * *"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::872575360367:role/GitHubActionsDeployRole
+          aws-region: ap-south-1
+
+      - name: Dump
+        run: |
+          set -uo pipefail
+          minutes="${{ inputs.minutes }}"
+          if [ -z "$minutes" ]; then minutes=15; fi
+          pattern="${{ inputs.pattern }}"
+          now=$(date -u +%s)
+          from=$(( (now - minutes * 60) * 1000 ))
+          echo "window_ms=$from..$((now*1000)) minutes=$minutes pattern=[$pattern]"
+          groups=$(aws logs describe-log-groups --log-group-name-prefix /aws/apprunner \
+            --region ap-south-1 --query 'logGroups[].logGroupName' --output text 2>&1)
+          echo "groups=$groups"
+          for g in $groups; do
+            case "$g" in *trackmcp-web*) ;; *) continue;; esac
+            s=$from
+            while [ "$s" -lt $(( now * 1000 )) ]; do
+              e=$(( s + 300000 ))
+              if [ -n "$pattern" ]; then
+                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                  --start-time "$s" --end-time "$e" --limit 5000 --filter-pattern "$pattern" \
+                  --query 'events[].[timestamp,logStreamName,message]' --output json 2>&1 \
+                  | jq -c '.[]?' || true
+              else
+                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                  --start-time "$s" --end-time "$e" --limit 5000 \
+                  --query 'events[].[timestamp,logStreamName,message]' --output json 2>&1 \
+                  | jq -c '.[]?' || true
+              fi
+              s=$e
+            done
+          done
