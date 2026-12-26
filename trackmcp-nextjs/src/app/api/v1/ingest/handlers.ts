@@ -78,11 +78,19 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
      server do 200-400ms of CPU per request - and a burst of those was landing
      on the same single vCPU that answers the health check. Nothing below this
      point runs for a caller we cannot identify. */
+  /* TEMPORARY measurement: how long the key lookup itself takes. Rejected
+     ingests were arriving at 1 rps and each one cost 300-500ms even after the
+     body read was moved below this check, which leaves this query as the only
+     work in the path. One line per ingest until the number is known, then it
+     comes out. */
+  const lookupStarted = performance.now();
   const { data: key, error: keyError } = await supabase
     .from("trackmcp_api_keys")
     .select("id, workspace_id, service_scope, environment_scope, revoked_at")
     .eq("key_hash", hashTrackMCPKey(apiKey))
     .maybeSingle();
+  const lookupMs = Math.round(performance.now() - lookupStarted);
+  console.warn("TrackMCP ingest key lookup ms", { ms: lookupMs, ok: Boolean(key && !key.revoked_at && !keyError) });
   if (keyError || !key || key.revoked_at) {
     /* Enough to tell one broken integration retrying from a spray, and nothing
        recoverable: a short digest of the presented key, never the key or any
