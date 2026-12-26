@@ -71,6 +71,18 @@ const PROFILER_CHECK_INTERVAL_MS = 5_000;
 
 let profilerStarted = false;
 
+/**
+ * What the profiler is doing, readable from /api/health.
+ *
+ * The armed line went missing for a whole night because it is written once, to a
+ * log that now carries a line per request. A health field cannot be lost in that
+ * traffic and answers the question in one request: is the profiler running, and
+ * if not, why not.
+ */
+function publishProfilerState(state) {
+  globalThis[Symbol.for("trackmcp.profiler")] = { ...state, at: new Date().toISOString() };
+}
+
 function summarizeProfile(root) {
   const totals = new Map();
   const walk = (node) => {
@@ -100,6 +112,7 @@ async function armProfiler() {
   if (profilerStarted) return;
   profilerStarted = true;
   if (process.env.TRACKMCP_HEAP_PROFILE === "false") {
+    publishProfilerState({ armed: false, reason: "TRACKMCP_HEAP_PROFILE=false" });
     console.warn("TrackMCP heap profiler skipped", JSON.stringify({ reason: "TRACKMCP_HEAP_PROFILE=false" }));
     return;
   }
@@ -128,6 +141,12 @@ async function armProfiler() {
         check_interval_ms: PROFILER_CHECK_INTERVAL_MS,
       }),
     );
+    publishProfilerState({
+      armed: true,
+      trigger_mb: Math.round((limit * PROFILER_TRIGGER_RATIO) / (1024 * 1024)),
+      heap_limit_mb: Math.round(limit / (1024 * 1024)),
+      check_interval_ms: PROFILER_CHECK_INTERVAL_MS,
+    });
     let reported = false;
     const timer = setInterval(() => {
       if (reported) return;
@@ -136,6 +155,7 @@ async function armProfiler() {
         const currentLimit = v8.getHeapStatistics().heap_size_limit;
         if (!currentLimit || used < currentLimit * PROFILER_TRIGGER_RATIO) return;
         reported = true;
+        publishProfilerState({ armed: false, reason: "captured", heap_used_mb: Math.round(used / (1024 * 1024)) });
         session.post("HeapProfiler.stopSampling", (error, result) => {
           if (error) {
             console.warn("TrackMCP heap profile failed", JSON.stringify({ message: error.message }));
@@ -159,6 +179,7 @@ async function armProfiler() {
     }, PROFILER_CHECK_INTERVAL_MS);
     if (typeof timer.unref === "function") timer.unref();
   } catch (error) {
+    publishProfilerState({ armed: false, reason: String(error?.message || error) });
     console.warn(
       "TrackMCP heap profiler failed to start",
       JSON.stringify({ message: String(error?.message || error) }),
