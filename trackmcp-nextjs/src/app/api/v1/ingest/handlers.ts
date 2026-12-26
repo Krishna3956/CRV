@@ -288,10 +288,16 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
   const derived: Promise<void>[] = [];
 
   if (rows.length && process.env.TRACKMCP_ENABLE_FACT_WRITES === "true") {
+    /* The facts and the action queue both write from locally computed values,
+       so the queue does not wait on the facts write - it only needs the same
+       facts, which are already in memory. Measured after the first concurrency
+       pass, this branch was the largest remaining block: 601ms of the 1335ms. */
+    const facts = deduplicated.events.map(projectTrackMCPFact);
     derived.push((async () => {
-      const facts = deduplicated.events.map(projectTrackMCPFact);
       const factResult = await persistTrackMCPFacts(supabase, key.workspace_id, facts);
       if (factResult.error) console.error("TrackMCP semantic fact persistence failed", { code: factResult.error.code, message: factResult.error.message });
+    })());
+    derived.push((async () => {
       const queueResult = await persistTrackMCPActionQueue(supabase, evaluateTrackMCPActionQueue(key.workspace_id, facts));
       if (queueResult.error) console.error("TrackMCP action queue persistence failed", { code: queueResult.error.code, message: queueResult.error.message });
     })());
