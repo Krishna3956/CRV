@@ -191,6 +191,11 @@ async function armProfiler() {
    to attribute without it, and attributing it is the difference between one
    broken integration retrying and a spray. Kept off every other route: page
    traffic does not need an address stored for it. */
+/* The path App Runner's health check requests. Kept as a constant with an env
+   override because the app never learns the configured path from the platform,
+   and a probe that times out is otherwise invisible in this log. */
+const HEALTH_PATH = process.env.TRACKMCP_HEALTH_PATH || "/docs/protocol";
+
 function clientOf(request) {
   const forwarded = request.headers["x-forwarded-for"];
   const first = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "";
@@ -215,6 +220,24 @@ function install() {
 
     void armProfiler();
     const startedAt = process.hrtime.bigint();
+    /* A request that never finishes writes no line, so a timed-out health probe
+       leaves no trace at all - which is why a failing probe has been invisible.
+       Record the arrival for the API routes and the health path before any work
+       starts, so the request is visible whether or not it completes. */
+    const arrivalRoute = routeOf(request.url);
+    if (arrivalRoute.startsWith("/api/v1/") || arrivalRoute === HEALTH_PATH) {
+      try {
+        process.stdout.write(JSON.stringify({
+          t: new Date().toISOString(),
+          m: typeof request.method === "string" ? request.method.slice(0, 10) : "GET",
+          p: arrivalRoute,
+          ev: "arrival",
+          ...clientOf(request),
+        }) + "\n");
+      } catch {
+        /* logging must never break a request */
+      }
+    }
     const before = process.memoryUsage();
     const method = typeof request.method === "string" ? request.method.slice(0, 10) : "GET";
     const route = routeOf(request.url);
