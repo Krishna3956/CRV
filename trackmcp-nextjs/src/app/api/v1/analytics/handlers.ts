@@ -471,6 +471,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       request_state_hash: typeof safeDimensions.request_state_hash === "string" && /^[0-9a-f]{64}$/.test(safeDimensions.request_state_hash) ? safeDimensions.request_state_hash : undefined,
       retry_of_event_id: typeof safeDimensions.retry_of_event_id === "string" ? safeDimensions.retry_of_event_id.slice(0, 128) : undefined,
       rpc_link: undefined as string | undefined,
+      self_paired: false,
       completion_value_count: typeof safeMeasures.completion_value_count === "number" ? safeMeasures.completion_value_count : undefined,
       completion_total: typeof safeMeasures.completion_total === "number" ? safeMeasures.completion_total : undefined,
       completion_has_more: typeof safeMeasures.completion_has_more === "boolean" ? safeMeasures.completion_has_more : undefined,
@@ -502,6 +503,11 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       outcome,
       scope_key: `${event.service.slice(0, 128)}:${event.environment.slice(0, 64)}:${event.server_id?.slice(0, 128) || "unknown"}`,
       capability_families: capabilityFamilies,
+      // A server-side SDK observes one tools/call round trip and reports it as a
+      // single tool_call observation carrying the request id, session, success
+      // and duration. That observation is the whole interaction, so it pairs
+      // with itself instead of waiting for a request event that never comes.
+      self_paired: event.event_type === "tool_call",
       observation_kind: metadata?.observation_kind === "protocol_request" || metadata?.observation_kind === "protocol_response"
         ? metadata.observation_kind
         : metadata?.protocol_observation_kind === "protocol_request" || metadata?.protocol_observation_kind === "protocol_response"
@@ -554,19 +560,30 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     if (row.interaction_id_hash) mrtrInteractionHashes.add(`${scopeKey || "unknown"}:${row.interaction_id_hash}`);
     if (row.retry_of_event_id) mrtrRetryLinks.add(`${scopeKey || "unknown"}:${row.retry_of_event_id}`);
     current.observations += 1;
-    if (row.observation_kind === "protocol_request") current.requests += 1;
-    if (row.observation_kind === "protocol_response") current.responses += 1;
-    if (row.observation_kind === "protocol_request") transportCurrent.requests += 1;
-    if (row.observation_kind === "protocol_response") transportCurrent.responses += 1;
+    if (row.observation_kind === "protocol_request" || row.self_paired) current.requests += 1;
+    if (row.observation_kind === "protocol_response" || row.self_paired) current.responses += 1;
+    if (row.observation_kind === "protocol_request" || row.self_paired) transportCurrent.requests += 1;
+    if (row.observation_kind === "protocol_response" || row.self_paired) transportCurrent.responses += 1;
     const primaryLink = row.interaction_id_hash
       || row.request_state_hash
       || row.rpc_link
       || (row.observation_kind === "protocol_request" && row.source_event_id ? `event:${row.source_event_id}` : undefined)
-      || (row.observation_kind === "protocol_response" && row.retry_of_event_id ? `event:${row.retry_of_event_id}` : undefined);
+      || (row.observation_kind === "protocol_response" && row.retry_of_event_id ? `event:${row.retry_of_event_id}` : undefined)
+      || (row.self_paired && row.source_event_id ? `event:${row.source_event_id}` : undefined);
     // The opaque handle is only meaningful inside the observed server scope.
     // Prefix it before matching so two servers that reuse a request/interaction
     // handle cannot manufacture a cross-server response pair.
     const scopedLink = primaryLink && scopeKey ? `${scopeKey}:${primaryLink}` : primaryLink;
+    if (scopedLink && row.self_paired) {
+      const selfHandle = protocolFamilyHandles.get(family) || { requests: new Map<string, ProtocolCapabilityMatch>(), responses: new Set<string>() };
+      selfHandle.requests.set(scopedLink, capabilityMatchForRow(row));
+      selfHandle.responses.add(scopedLink);
+      protocolFamilyHandles.set(family, selfHandle);
+      const selfTransport = protocolTransportHandles.get(transportOutcomeKey) || { requests: new Set<string>(), responses: new Set<string>() };
+      selfTransport.requests.add(scopedLink);
+      selfTransport.responses.add(scopedLink);
+      protocolTransportHandles.set(transportOutcomeKey, selfTransport);
+    }
     if (scopedLink && row.observation_kind) {
       const handle = protocolFamilyHandles.get(family) || { requests: new Map<string, ProtocolCapabilityMatch>(), responses: new Set<string>() };
       if (row.observation_kind === "protocol_request") handle.requests.set(scopedLink, capabilityMatchForRow(row));
