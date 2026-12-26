@@ -68,6 +68,15 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
   const supabase = getAdmin();
   if (!supabase) return NextResponse.json({ error: "Ingest service is not configured." }, { status: 503 });
 
+  /* TEMPORARY measurement: where a successful ingest spends its time. A real
+     integration's call took 1976ms with only 264ms in the key lookup, and the
+     success path makes several sequential Supabase calls, so this records the
+     running total at each stage. One line per accepted ingest, removed once the
+     breakdown is known. */
+  const startedAt = performance.now();
+  const stages: Record<string, number> = {};
+  const mark = (stage: string) => { stages[stage] = Math.round(performance.now() - startedAt); };
+
   const authorization = req.headers.get("authorization") || "";
   const apiKey = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   if (!apiKey) return NextResponse.json({ error: "Missing API key." }, { status: 401 });
@@ -118,6 +127,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
   if (!body || typeof body !== "object" || !Array.isArray((body as { events?: unknown }).events)) {
     return invalidBatchResponse("events must be an array", 0);
   }
+  mark("body");
   const rawEvents = (body as { events: unknown[] }).events;
   if (rawEvents.length === 0 || rawEvents.length > MAX_BATCH_EVENTS) {
     return invalidBatchResponse(`events must contain 1-${MAX_BATCH_EVENTS} items`, rawEvents.length > MAX_BATCH_EVENTS ? rawEvents.length : 0, 413);
@@ -129,6 +139,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     if (!result.ok) return invalidBatchResponse(result.reason, 1, 400, { errors: result.errors, missing_fields: result.missingFields });
     normalized.push(result.event);
   }
+  mark("normalize");
   if (normalized.some((event) => !scopeMatches(event.service, key.service_scope) || !scopeMatches(event.environment, key.environment_scope))) {
     return NextResponse.json({ error: "Telemetry does not match this connection key scope." }, { status: 403 });
   }
@@ -147,6 +158,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     console.error("TrackMCP API key usage update failed", { message: error instanceof Error ? error.message : "unknown error" });
   }
 
+  mark("touch");
   const { data: existing, error: existingError } = await supabase
     .from("trackmcp_events")
     .select("event_id")
@@ -156,6 +168,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     console.error("TrackMCP duplicate check failed", { code: existingError.code, message: existingError.message });
     return NextResponse.json({ error: "Could not store telemetry." }, { status: 500 });
   }
+  mark("dedupe");
   const existingIds = new Set((existing || []).map((row: { event_id: string }) => row.event_id));
   const deduplicated = deduplicateEvents(normalized, existingIds);
   const rows = deduplicated.events.map((event) => {
@@ -246,6 +259,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     await ensureServerRegistryRows(supabase, key.workspace_id, rows.map((row) => row.server_id));
   }
 
+  mark("write");
   // The derived fact table is opt-in until its reviewed migration is applied.
   // Fact persistence is best-effort and must never turn accepted telemetry into
   // a failed ingest response.
@@ -261,6 +275,7 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     if (queueResult.error) console.error("TrackMCP action queue persistence failed", { code: queueResult.error.code, message: queueResult.error.message });
   }
 
+  mark("derive");
   // Derived work is opt-in until the reviewed queue migration and external
   // worker are deployed. Never turn accepted telemetry into a failed ingest
   // response merely because a downstream projection is unavailable.
@@ -269,11 +284,14 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     if (queued.error) console.error("TrackMCP derived refresh enqueue failed", { code: queued.error.code, message: queued.error.message });
   }
 
+  mark("refresh");
   if (rows.length) {
     const milestone = await recordFirstAcceptedIngest(supabase, key.workspace_id, key.id, rows[0]);
     if (milestone.error) console.error("TrackMCP activation milestone failed", { code: milestone.error.code, message: milestone.error.message });
   }
 
+  mark("milestone");
+  console.warn("TrackMCP ingest stages ms", { ...stages, accepted: rows.length, events: normalized.length });
   return NextResponse.json({ accepted: rows.length, ignored_duplicates: deduplicated.ignored, rejected: 0 });
   };
 }
