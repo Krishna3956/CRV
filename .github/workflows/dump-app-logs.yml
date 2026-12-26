@@ -24,6 +24,13 @@ on:
         default: ""
   schedule:
     - cron: "*/10 * * * *"
+  # The cron above has never fired once, while other scheduled workflows in this
+  # repository do run, so a diagnostic that waits for it is a diagnostic that
+  # cannot be trusted. Every deploy now dumps the previous fifteen minutes as
+  # its last act, which is exactly the window worth reading after a rollout.
+  workflow_run:
+    workflows: ["Deploy to App Runner"]
+    types: [completed]
 
 permissions:
   id-token: write
