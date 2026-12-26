@@ -470,6 +470,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       interaction_id_hash: typeof safeDimensions.interaction_id_hash === "string" ? safeDimensions.interaction_id_hash : undefined,
       request_state_hash: typeof safeDimensions.request_state_hash === "string" && /^[0-9a-f]{64}$/.test(safeDimensions.request_state_hash) ? safeDimensions.request_state_hash : undefined,
       retry_of_event_id: typeof safeDimensions.retry_of_event_id === "string" ? safeDimensions.retry_of_event_id.slice(0, 128) : undefined,
+      rpc_link: undefined as string | undefined,
       completion_value_count: typeof safeMeasures.completion_value_count === "number" ? safeMeasures.completion_value_count : undefined,
       completion_total: typeof safeMeasures.completion_total === "number" ? safeMeasures.completion_total : undefined,
       completion_has_more: typeof safeMeasures.completion_has_more === "boolean" ? safeMeasures.completion_has_more : undefined,
@@ -501,7 +502,18 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       outcome,
       scope_key: `${event.service.slice(0, 128)}:${event.environment.slice(0, 64)}:${event.server_id?.slice(0, 128) || "unknown"}`,
       capability_families: capabilityFamilies,
-      observation_kind: metadata?.observation_kind === "protocol_request" || metadata?.observation_kind === "protocol_response" ? metadata.observation_kind : undefined,
+      observation_kind: metadata?.observation_kind === "protocol_request" || metadata?.observation_kind === "protocol_response"
+        ? metadata.observation_kind
+        : metadata?.protocol_observation_kind === "protocol_request" || metadata?.protocol_observation_kind === "protocol_response"
+          ? metadata.protocol_observation_kind
+          : undefined,
+      // JSON-RPC pairs a request with its response by id inside one session.
+      // The SDK sends session_id and request_id but no interaction handle, so
+      // without this link a request and its own response never match.
+      rpc_link: typeof event.session_id === "string" && event.session_id.length > 0
+        && typeof event.request_id === "string" && event.request_id.length > 0
+        ? `rpc:${event.session_id.slice(0, 128)}:${event.request_id.slice(0, 64)}`
+        : undefined,
       protocol_decision: metadata?.protocol_decision === "accept" || metadata?.protocol_decision === "decline" || metadata?.protocol_decision === "cancel" ? metadata.protocol_decision : undefined,
       interaction_id_hash: typeof event.interaction_id === "string" ? createHash("sha256").update(event.interaction_id, "utf8").digest("hex") : undefined,
       request_state_hash: typeof event.request_state_hash === "string" && /^[0-9a-f]{64}$/.test(event.request_state_hash) ? event.request_state_hash : undefined,
@@ -548,6 +560,7 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     if (row.observation_kind === "protocol_response") transportCurrent.responses += 1;
     const primaryLink = row.interaction_id_hash
       || row.request_state_hash
+      || row.rpc_link
       || (row.observation_kind === "protocol_request" && row.source_event_id ? `event:${row.source_event_id}` : undefined)
       || (row.observation_kind === "protocol_response" && row.retry_of_event_id ? `event:${row.retry_of_event_id}` : undefined);
     // The opaque handle is only meaningful inside the observed server scope.
