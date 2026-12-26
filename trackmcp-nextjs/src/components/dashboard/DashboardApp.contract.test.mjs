@@ -745,8 +745,9 @@ test("Overview always renders Needs attention and preserves uncertainty", () => 
 test("business readers get plain-language signal and outcome guidance first", () => {
   assert.match(source, /Observed signal/);
   assert.match(source, /Observed patterns are separate from confirmed incidents/);
-  assert.match(source, /See what work was reported as complete, failed, pending, or still unknown/);
-  assert.match(source, /How completion is calculated/);
+  assert.match(source, /Did the calls complete\?/);
+  assert.match(source, /Observed call outcomes, with the explicit workflow signals your server reports alongside them/);
+  assert.match(source, /How these numbers are calculated/);
   assert.match(source, /Session activity alone does not count as success/);
 });
 
@@ -871,7 +872,7 @@ test("Overview session actions clearly open evidence", () => {
 
 test("completion is explicit-outcome-only and tool quality exposes insufficient reasons", () => {
   assert.match(source, /function explicitOutcomeTotals/);
-  assert.match(source, /Based on work with a reported final state/);
+  assert.match(source, /The rate counts observed call outcomes that carry an explicit final/);
   assert.match(source, /Server-reported completion/);
   assert.doesNotMatch(source, /Explicit semantic evidence/);
   assert.match(source, /Explicit workflow outcome events only/);

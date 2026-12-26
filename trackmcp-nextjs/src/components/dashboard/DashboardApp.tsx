@@ -4023,7 +4023,7 @@ function CapabilitiesView({
             <Kpi label="Feature activity" value={fmt(activity.total_calls)} icon={Activity} helper={`${analytics.range_days}-day window`} />
             <Kpi label="Feature activity, previous period" value={fmt(activity.previous_period_calls)} icon={TrendingUp} helper="Same-length comparison window" />
             <Kpi label="Error rate" value={activity.overall_error_rate === null ? "N/A" : percent(activity.overall_error_rate)} icon={ShieldCheck} helper="Explicit errors only; not a diagnosis" />
-            <Kpi label="Features used per account group" value={activity.avg_tools_used_per_account === null ? "N/A" : activity.avg_tools_used_per_account.toFixed(1)} icon={Blocks} helper={`Privacy-safe account groups · ${fmt(activity.advertised_tools)} available`} />
+            <Kpi label="Features used per account group" value={activity.avg_tools_used_per_account === null ? "N/A" : activity.avg_tools_used_per_account.toFixed(1)} icon={Blocks} helper={`Privacy-safe account groups · ${fmt(activity.advertised_tools)} capabilities observed`} />
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
             <Panel title="Most-used features" subtitle={`Top ${Math.min(8, analytics.tools.length)} of ${fmt(analytics.tools.length)} capabilities by observed calls`}>
@@ -4385,7 +4385,8 @@ function QualityView({
         subtitle={
           fmt(data.source_event_count) +
           " observed source events · selected period" +
-          (data.truncated ? " · bounded result" : "")
+          (data.truncated ? " · bounded result" : "") +
+          " · rates appear once a feature has 30 calls and 20 terminal workflows"
         }
       >
         <div
@@ -4517,27 +4518,29 @@ function OutcomeEvidencePanel({ analytics }: { analytics: Analytics }) {
   const hasWorkflowTerminalEvidence = activity?.completion_rate != null;
   return (
     <Panel
-      title="Did the work complete?"
-      subtitle="See what work was reported as complete, failed, pending, or still unknown."
+      title="Did the calls complete?"
+      subtitle="Observed call outcomes, with the explicit workflow signals your server reports alongside them."
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <Kpi
-          label="Completion rate"
+          label="Call completion rate"
           value={hasWorkflowTerminalEvidence ? percent(activity.completion_rate) : "N/A"}
           icon={Check}
-          helper={hasWorkflowTerminalEvidence ? "Based on work with a reported final state" : "No reported final states yet"}
+          helper={hasWorkflowTerminalEvidence ? "Calls with a reported final state" : "No reported final states yet"}
         />
-        <Kpi label="Work started" value={fmt(totals.started)} icon={Route} helper="Server-reported starts" />
-        <Kpi label="Work failed" value={fmt(totals.failed)} icon={AlertTriangle} helper="Server-reported failures" />
+        <Kpi label="Workflow starts" value={fmt(totals.started)} icon={Route} helper="Explicit workflow events only" />
+        <Kpi label="Workflow failures" value={fmt(totals.failed)} icon={AlertTriangle} helper="Explicit workflow events only" />
       </div>
       <details className="mt-4 border-t border-line pt-3">
         <summary className="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-          How completion is calculated
+          How these numbers are calculated
         </summary>
         <p className="mt-2 text-[11px] leading-relaxed text-muted">
-          Completion is based only on an explicit final outcome reported by your
-          server. Session activity alone does not count as success, and unknown
-          or unobservable work is not silently classified as a failure.
+          The rate counts observed call outcomes that carry an explicit final
+          state. Workflow starts and failures count only explicit workflow events
+          your server emits, so they can be zero while calls are completing.
+          Session activity alone does not count as success, and unknown or
+          unobservable work is not silently classified as a failure.
         </p>
         <p className="mt-2 text-[11px] leading-relaxed text-faint">
           Evidence source: {analytics.completion_source === "workflow_events" ? "explicit workflow events" : analytics.completion_source === "session_heuristic" ? "session-derived activity (not used for the completion KPI)" : "no explicit outcome events"}.
@@ -5041,7 +5044,7 @@ function ClientsView({
               {people.growth.length ? (
                 <AccountGrowthChart points={people.growth} />
               ) : (
-                <p className="py-6 text-sm text-muted">No account activity was observed in this period.</p>
+                <p className="py-6 text-sm text-muted">{(people.active_accounts ?? 0) > 0 ? "Account groups were observed, but there is not enough weekly history yet to chart growth." : "No account activity was observed in this period."}</p>
               )}
               <p className="mt-4 text-xs leading-relaxed text-faint">This is account-group activity, not a count of people. Groups are only counted when the server supplied a verified identity signal.</p>
             </Panel>

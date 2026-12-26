@@ -166,6 +166,7 @@ export default withTrackMCP(server, {
   apiKey: process.env.TRACKMCP_KEY!,
   service: "acme-mcp-server",   // shows up as the server name
   environment: "production",     // production | staging | ...
+  server_id: "3f1c9b7e-5d2a-4a61-9c04-7b8e1d2f6a55", // optional stable server id (UUID)
   server_version: "2026.10.26",  // bounded release metadata (optional)
     sdk_version: "0.1.29",          // reviewed release metadata (optional)
   deployment_id: "deploy-42",     // bounded release metadata (optional)
@@ -177,6 +178,13 @@ export default withTrackMCP(server, {
   endpoint: "https://trackmcp.com/api/v1/ingest", // compatible ingest endpoint override
   intentFallback: ({ toolName }) => toolName ? "Complete the " + toolName + " operation" : undefined,
 });`}</Code>
+        <Para>
+          <Inline>server_id</Inline> pins this server to one row in your workspace&apos;s
+          server registry, so renaming <Inline>service</Inline> later does not split its
+          history. Any stable UUID works; it does not have to come from TrackMCP. Leave it
+          out and TrackMCP derives one from your workspace and <Inline>service</Inline>,
+          which stays stable for as long as that name does.
+        </Para>
         <Para>
           Release labels are metadata only; they do not identify a customer or assert deployment health.
         </Para>

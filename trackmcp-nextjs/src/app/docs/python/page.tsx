@@ -128,6 +128,7 @@ app.run()`}</Code>
     api_key=os.environ["TRACKMCP_KEY"],
     service="acme-mcp-server",
     environment="production",
+    server_id="3f1c9b7e-5d2a-4a61-9c04-7b8e1d2f6a55",  # optional stable server id (UUID)
     sample_rate=1.0,                 # 0–1, fraction of calls captured
     payload_mode="redacted",        # metadata | redacted | full (all are bounded)
     redact=["args.password", "args.token"],  # never leaves your process
@@ -139,6 +140,14 @@ app.run()`}</Code>
     deployment_id="deploy-42",        # bounded release metadata (optional)
     endpoint="https://trackmcp.com/api/v1/ingest",  # compatible ingest endpoint override
 )`}</Code>
+        <Para>
+          <Inline>server_id</Inline> pins this server to one row in your
+          workspace&apos;s server registry, so renaming <Inline>service</Inline> later
+          does not split its history. Any stable UUID works; it does not have to
+          come from TrackMCP. Leave it out and TrackMCP derives one from your
+          workspace and <Inline>service</Inline>, which stays stable for as long as
+          that name does.
+        </Para>
         <Para>
           Release labels are metadata only. They do not identify a customer or
           assert deployment health.

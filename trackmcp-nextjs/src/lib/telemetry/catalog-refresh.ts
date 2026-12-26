@@ -8,6 +8,8 @@ export type CatalogTransport = typeof CATALOG_TRANSPORTS[number];
 export type CatalogObservationRow = {
   server_id?: unknown;
   environment_id?: unknown;
+  service?: unknown;
+  environment?: unknown;
   session_id?: unknown;
   transport?: unknown;
   protocol_version?: unknown;

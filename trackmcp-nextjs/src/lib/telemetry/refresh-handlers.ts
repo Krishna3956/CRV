@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CanonicalTrackMCPEvent } from "./types.ts";
 import { projectTrackMCPFact, type TrackMCPFact } from "./facts.ts";
 import { persistTrackMCPFacts } from "./fact-writer.ts";
@@ -140,6 +141,29 @@ async function ensureCatalogServerRegistryRows(admin: RefreshAdmin, workspaceId:
   return { error: null, owned };
 }
 
+/**
+ * A stable, UUID-shaped identifier derived from a seed. The SDK reports the
+ * service and environment it runs in but no server id, and the catalog tables
+ * require one, so the worker derives an identifier from the same pair the
+ * analytics scope key already uses. The same seed always produces the same id,
+ * which keeps snapshot rows idempotent across runs.
+ */
+function stableUuid(seed: string): string {
+  const hex = createHash("sha256").update(seed, "utf8").digest("hex");
+  const variant = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function ensureCatalogEnvironmentRows(admin: RefreshAdmin, environments: ReadonlyArray<{ serverId: string; name: string }>) {
+  const unique = [...new Map(environments.map((entry) => [`${entry.serverId}:${entry.name}`, entry])).values()];
+  if (!unique.length) return { error: null };
+  const inserted = await admin.from("trackmcp_environments").upsert(unique.map((entry) => ({
+    server_id: entry.serverId,
+    name: entry.name,
+  })), { onConflict: "server_id,name", ignoreDuplicates: true });
+  return { error: inserted.error };
+}
+
 function factsFromRows(rows: unknown[]): TrackMCPFact[] {
   return rows.filter((row): row is CanonicalTrackMCPEvent => Boolean(row && typeof row === "object" && typeof (row as { event_id?: unknown }).event_id === "string"))
     .map((row) => projectTrackMCPFact(row));
@@ -183,13 +207,38 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
     async catalog_recompute({ job, signal }) {
       if (signal?.aborted) return { outcome: "deferred", detail: "worker deadline deferred this job" };
       try {
-        const query = applyJobWindow(admin.from("trackmcp_events").select("server_id,environment_id,session_id,transport,protocol_version,catalog_kind,catalog_item_count,catalog_item_name_hashes,catalog_item_uri_hashes,started_at").eq("workspace_id", job.workspace_id), job, "started_at");
+        const query = applyJobWindow(admin.from("trackmcp_events").select("server_id,environment_id,service,environment,session_id,transport,protocol_version,catalog_kind,catalog_item_count,catalog_item_name_hashes,catalog_item_uri_hashes,started_at").eq("workspace_id", job.workspace_id), job, "started_at");
         const result = await query.order("started_at", { ascending: false }).limit(MAX_ROWS);
         if (result.error) return retryable(result.error);
         const observations = (result.data || []) as CatalogObservationRow[];
-        const registry = await ensureCatalogServerRegistryRows(admin, job.workspace_id, observations.map((observation) => observation.server_id));
+        // The SDK sends the service and environment it runs in but no server
+        // id. Without one every observation was dropped and the job still
+        // reported success, so the catalog stayed empty for every SDK
+        // workspace. Derive a stable id from that pair and register it, then
+        // keep observations that resolve to a server this workspace owns.
+        const derived = observations.map((observation) => {
+          const rawServer = typeof observation.server_id === "string" ? observation.server_id : "";
+          const service = typeof observation.service === "string" ? observation.service.trim().slice(0, 128) : "";
+          const environment = typeof observation.environment === "string" ? observation.environment.trim().slice(0, 64) : "";
+          if (rawServer && uuid(rawServer)) return { observation, serverId: rawServer, environmentName: environment };
+          if (!service) return { observation, serverId: "", environmentName: "" };
+          const serverId = stableUuid(`${job.workspace_id}:server:${service}`);
+          const environmentId = environment ? stableUuid(`${serverId}:environment:${environment}`) : "";
+          return {
+            observation: {
+              ...observation,
+              server_id: serverId,
+              environment_id: typeof observation.environment_id === "string" && uuid(observation.environment_id) ? observation.environment_id : (environmentId || null),
+            },
+            serverId,
+            environmentName: environment,
+          };
+        });
+        const registry = await ensureCatalogServerRegistryRows(admin, job.workspace_id, derived.map((entry) => entry.serverId));
         if (registry.error) return retryable(registry.error);
-        const ownedObservations = observations.filter((observation) => registry.owned.has(typeof observation.server_id === "string" ? observation.server_id : ""));
+        const registered = await ensureCatalogEnvironmentRows(admin, derived.filter((entry) => entry.serverId && entry.environmentName).map((entry) => ({ serverId: entry.serverId, name: entry.environmentName })));
+        if (registered.error) return retryable(registered.error);
+        const ownedObservations = derived.filter((entry) => registry.owned.has(entry.serverId)).map((entry) => entry.observation);
         const existing = await admin.from("trackmcp_catalog_versions").select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,complete,truncated,discovered_at").eq("workspace_id", job.workspace_id).order("discovered_at", { ascending: false }).limit(MAX_ROWS);
         if (existing.error) return retryable(existing.error);
         const writes = buildCatalogVersionWrites(job.workspace_id, ownedObservations, (existing.data || []) as ExistingCatalogVersion[]);

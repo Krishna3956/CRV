@@ -1229,7 +1229,6 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     const handleSource = sessionHandleSources.length === 1 ? sessionHandleSources[0] : sessionHandleSources.length === 0 ? "missing" : null;
     return { session_id: id.slice(0, 128), correlation_handle: handle ? handle.slice(0, 128) : null, correlation_handle_source: handleSource, client_name: (sessionEvents.find((event) => event.client_name)?.client_name || "Unknown client").slice(0, 256), calls: sessionCalls.length, tools: sessionCalls.map((event) => event.tool_name?.slice(0, 256)).filter(Boolean).slice(0, 200), started_at: sessionEvents[0]?.started_at, duration_ms: sessionEvents.length > 1 ? Math.max(...sessionEvents.map((event) => new Date(event.started_at).getTime())) - new Date(sessionEvents[0].started_at).getTime() : 0, completed: completedForEvents(sessionEvents, failed), completion_source: completionSourceForEvents(sessionEvents), correlation_quality: correlationQualityForEvents(sessionEvents) };
   }).filter((workflow) => workflow.calls > 0).sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 100);
-  const completed = workflowRows.filter((workflow) => workflow.completed).length;
   const explicitStarted = explicitOutcomes.reduce((sum, outcome) => sum + outcome.started, 0);
   const explicitCompleted = explicitOutcomes.reduce((sum, outcome) => sum + outcome.completed, 0);
   const timeline = new Map<string, { events: number; calls: number; errors: number }>();
@@ -1332,7 +1331,9 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     transports: transports.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
     methods: methods.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
     tool_calls: calls.length, sessions: workflowRows.length, errors: calls.filter(failed).length,
-    completion_rate: explicitStarted > 0 ? explicitCompleted / explicitStarted : workflowRows.length ? completed / workflowRows.length : null,
+    // A completion rate needs a start signal. Without one the denominator
+    // would be invented, so report null instead of a confident number.
+    completion_rate: explicitStarted > 0 ? explicitCompleted / explicitStarted : null,
     completion_source: completionSource, correlation_quality: correlationQuality, correlation_handle_source: correlationHandleSource,
     intent_sources: intentSources,
     missing_capabilities: [...missingCapabilities.entries()].map(([name, reports]) => ({ name: name.slice(0, 256), reports })).sort((a, b) => b.reports - a.reports || a.name.localeCompare(b.name)).slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
