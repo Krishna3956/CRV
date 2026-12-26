@@ -105,6 +105,31 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // The Open Graph images are different: they are rendered once and then
+        // served from object storage (src/lib/og/store.ts), so an edge copy is
+        // never a stale page, only a stale picture. A day rather than a year
+        // because this rule cannot tell a real tool from the fallback image a
+        // missing slug gets, and a brand new listing must not wear a generic
+        // preview for a year. Must stay after the /tool rule above: the later
+        // matching header wins.
+        source: "/tool/:path*/opengraph-image",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=600, s-maxage=86400, stale-while-revalidate=86400",
+          },
+        ],
+      },
+      {
+        source: "/opengraph-image",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=600, s-maxage=86400, stale-while-revalidate=86400",
+          },
+        ],
+      },
     ];
   },
 };

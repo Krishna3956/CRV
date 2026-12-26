@@ -19,11 +19,12 @@ import { getSupabaseAdmin } from "@/lib/repository/supabase";
 
 const BUCKET = "og-images";
 
-/** Long enough that a stored image is effectively permanent: the bytes only
- *  change when the tool's own name or description does, and a stale link
- *  preview is a smaller cost than re-rendering on every crawler pass. */
+/** The same value next.config.ts sets for these paths, kept here so the route
+ *  and the config cannot drift. A day rather than a year because the header
+ *  cannot distinguish a real tool's image from the fallback a missing slug
+ *  gets, and a new listing must not wear a generic preview for a year. */
 export const OG_IMAGE_CACHE_CONTROL =
-  "public, max-age=600, s-maxage=31536000, stale-while-revalidate=86400";
+  "public, max-age=600, s-maxage=86400, stale-while-revalidate=86400";
 
 export type StoredImage = { bytes: ArrayBuffer; contentType: string };
 
