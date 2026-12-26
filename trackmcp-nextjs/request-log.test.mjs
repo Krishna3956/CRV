@@ -49,9 +49,12 @@ test("a request writes one line with method, route, status and memory deltas", a
     captured.restore();
   }
 
+  // Join the chunks before splitting: a write can land mid-line, and splitting
+  // each chunk on its own would hand JSON.parse half an object.
   const entries = captured.lines
-    .flatMap((line) => line.split("\n"))
-    .filter((line) => line.trim().startsWith("{"))
+    .join("")
+    .split("\n")
+    .filter((line) => line.trim().startsWith("{") && line.trim().endsWith("}"))
     .map((line) => JSON.parse(line));
 
   assert.equal(entries.length, 1, "exactly one line per request");
@@ -100,9 +103,12 @@ test("an arrival and its completion carry the same id, so a hang can be named", 
     captured.restore();
   }
 
+  // Join the chunks before splitting: a write can land mid-line, and splitting
+  // each chunk on its own would hand JSON.parse half an object.
   const entries = captured.lines
-    .flatMap((line) => line.split("\n"))
-    .filter((line) => line.trim().startsWith("{"))
+    .join("")
+    .split("\n")
+    .filter((line) => line.trim().startsWith("{") && line.trim().endsWith("}"))
     .map((line) => JSON.parse(line));
 
   const arrival = entries.find((entry) => entry.ev === "arrival");
