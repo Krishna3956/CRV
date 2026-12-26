@@ -144,21 +144,22 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     return NextResponse.json({ error: "Telemetry does not match this connection key scope." }, { status: 403 });
   }
 
-  // Operational metadata is best-effort and fail-open: telemetry acceptance
-  // must not depend on this non-sensitive bookkeeping column being present
-  // during a rolling migration. The update is scoped to the authenticated
-  // key row and stores no token, event, or caller data.
-  try {
-    const keyTable = supabase.from("trackmcp_api_keys") as unknown as { update?: (values: Record<string, string>) => { eq: (column: string, value: string) => PromiseLike<{ error?: { code?: string; message?: string } | null }> } };
-    if (typeof keyTable.update === "function") {
-      const updated = await keyTable.update({ last_used_at: new Date().toISOString() }).eq("id", key.id);
-      if (updated?.error) console.error("TrackMCP API key usage update failed", { code: updated.error.code, message: updated.error.message });
+  /* Operational metadata is best-effort and fail-open: telemetry acceptance
+     must not depend on this non-sensitive bookkeeping column being present
+     during a rolling migration. It needs nothing but the key, so it runs
+     alongside the rest of the request instead of in front of it. */
+  const touchKeyUsage = (async () => {
+    try {
+      const keyTable = supabase.from("trackmcp_api_keys") as unknown as { update?: (values: Record<string, string>) => { eq: (column: string, value: string) => PromiseLike<{ error?: { code?: string; message?: string } | null }> } };
+      if (typeof keyTable.update === "function") {
+        const updated = await keyTable.update({ last_used_at: new Date().toISOString() }).eq("id", key.id);
+        if (updated?.error) console.error("TrackMCP API key usage update failed", { code: updated.error.code, message: updated.error.message });
+      }
+    } catch (error) {
+      console.error("TrackMCP API key usage update failed", { message: error instanceof Error ? error.message : "unknown error" });
     }
-  } catch (error) {
-    console.error("TrackMCP API key usage update failed", { message: error instanceof Error ? error.message : "unknown error" });
-  }
+  })();
 
-  mark("touch");
   const { data: existing, error: existingError } = await supabase
     .from("trackmcp_events")
     .select("event_id")
@@ -236,7 +237,21 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     };
   });
 
-  if (rows.length) {
+  /* Every stage below is one HTTP round trip to a database in another region,
+     and none of them needs another stage's result: the row shape, the registry
+     ids and the derived facts are all computed locally from this request. They
+     used to run one after another, which is why an accepted ingest took two
+     seconds. Two phases keep the ordering that matters: nothing derived is
+     written until the events themselves are stored.
+
+     What a failure leaves behind is the same as before, no more. The events
+     write is still the only stage that fails the request, the derived stages
+     are still best effort, and the registry placeholder and last-used timestamp
+     may now be written before a failed events write - both are idempotent
+     bookkeeping and neither is telemetry. There is no transaction across these
+     writes and this does not pretend there is. */
+  const writeEvents = (async () => {
+    if (!rows.length) return null;
     let { error } = await supabase.from("trackmcp_events").upsert(rows, {
       onConflict: "workspace_id,event_id",
       ignoreDuplicates: true,
@@ -250,47 +265,58 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
         ignoreDuplicates: true,
       }));
     }
-    if (error) {
-      console.error("TrackMCP ingest failed", { code: error.code, message: error.message });
-      return NextResponse.json({ error: "Could not store telemetry." }, { status: 500 });
-    }
-    // Keep catalog refreshes referentially valid without making registry
-    // availability a reason to reject otherwise accepted telemetry.
-    await ensureServerRegistryRows(supabase, key.workspace_id, rows.map((row) => row.server_id));
+    return error ?? null;
+  })();
+
+  // Keep catalog refreshes referentially valid without making registry
+  // availability a reason to reject otherwise accepted telemetry.
+  const writeRegistry = rows.length
+    ? ensureServerRegistryRows(supabase, key.workspace_id, rows.map((row) => row.server_id))
+    : Promise.resolve();
+
+  const phaseOne = await Promise.all([writeEvents, writeRegistry, touchKeyUsage]);
+  const eventsError = phaseOne[0] as { code?: string; message?: string } | null;
+  if (eventsError) {
+    console.error("TrackMCP ingest failed", { code: eventsError.code, message: eventsError.message });
+    return NextResponse.json({ error: "Could not store telemetry." }, { status: 500 });
   }
 
   mark("write");
   // The derived fact table is opt-in until its reviewed migration is applied.
   // Fact persistence is best-effort and must never turn accepted telemetry into
   // a failed ingest response.
+  const derived: Promise<void>[] = [];
+
   if (rows.length && process.env.TRACKMCP_ENABLE_FACT_WRITES === "true") {
-    const facts = deduplicated.events.map(projectTrackMCPFact);
-    const factResult = await persistTrackMCPFacts(
-      supabase,
-      key.workspace_id,
-      facts,
-    );
-    if (factResult.error) console.error("TrackMCP semantic fact persistence failed", { code: factResult.error.code, message: factResult.error.message });
-    const queueResult = await persistTrackMCPActionQueue(supabase, evaluateTrackMCPActionQueue(key.workspace_id, facts));
-    if (queueResult.error) console.error("TrackMCP action queue persistence failed", { code: queueResult.error.code, message: queueResult.error.message });
+    derived.push((async () => {
+      const facts = deduplicated.events.map(projectTrackMCPFact);
+      const factResult = await persistTrackMCPFacts(supabase, key.workspace_id, facts);
+      if (factResult.error) console.error("TrackMCP semantic fact persistence failed", { code: factResult.error.code, message: factResult.error.message });
+      const queueResult = await persistTrackMCPActionQueue(supabase, evaluateTrackMCPActionQueue(key.workspace_id, facts));
+      if (queueResult.error) console.error("TrackMCP action queue persistence failed", { code: queueResult.error.code, message: queueResult.error.message });
+    })());
   }
 
-  mark("derive");
   // Derived work is opt-in until the reviewed queue migration and external
   // worker are deployed. Never turn accepted telemetry into a failed ingest
   // response merely because a downstream projection is unavailable.
   if (rows.length && refreshJobsEnabled) {
-    const queued = await enqueueTrackMCPRefreshJobs(supabase, key.workspace_id, new Date(), refreshBatchFingerprint(deduplicated.events.map((event) => event.event_id)));
-    if (queued.error) console.error("TrackMCP derived refresh enqueue failed", { code: queued.error.code, message: queued.error.message });
+    derived.push((async () => {
+      const queued = await enqueueTrackMCPRefreshJobs(supabase, key.workspace_id, new Date(), refreshBatchFingerprint(deduplicated.events.map((event) => event.event_id)));
+      if (queued.error) console.error("TrackMCP derived refresh enqueue failed", { code: queued.error.code, message: queued.error.message });
+    })());
   }
 
-  mark("refresh");
   if (rows.length) {
-    const milestone = await recordFirstAcceptedIngest(supabase, key.workspace_id, key.id, rows[0]);
-    if (milestone.error) console.error("TrackMCP activation milestone failed", { code: milestone.error.code, message: milestone.error.message });
+    derived.push((async () => {
+      const milestone = await recordFirstAcceptedIngest(supabase, key.workspace_id, key.id, rows[0]);
+      if (milestone.error) console.error("TrackMCP activation milestone failed", { code: milestone.error.code, message: milestone.error.message });
+    })());
   }
 
-  mark("milestone");
+  await Promise.all(derived);
+
+  mark("derive");
   console.warn("TrackMCP ingest stages ms", { ...stages, accepted: rows.length, events: normalized.length });
   return NextResponse.json({ accepted: rows.length, ignored_duplicates: deduplicated.ignored, rejected: 0 });
   };
