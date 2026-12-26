@@ -81,8 +81,13 @@ jobs:
           echo "--- autoscaling ---"
           jq '.AutoScalingConfigurationSummary' current.json
           echo "--- autoscaling limits ---"
-          ascar=$(jq -r '.AutoScalingConfigurationSummary.AutoScalingConfigurationArn' current.json)
-          aws apprunner describe-auto-scaling-configuration --auto-scaling-configuration-arn "$ascar" --region ap-south-1 --query 'AutoScalingConfiguration.{Min:MinSize,Max:MaxSize,MaxConcurrency:MaxConcurrency}' --output json
+          # Read-only and best effort: a readback must never fail the run, and the
+          # deploy role may not hold apprunner:DescribeAutoScalingConfiguration.
+          ascar=$(jq -r '.AutoScalingConfigurationSummary.AutoScalingConfigurationArn // empty' current.json)
+          if [ -n "$ascar" ]; then
+            aws apprunner describe-auto-scaling-configuration --auto-scaling-configuration-arn "$ascar" --region ap-south-1 --query 'AutoScalingConfiguration.{Min:MinSize,Max:MaxSize,MaxConcurrency:MaxConcurrency}' --output json \
+              || echo "(autoscaling limits need apprunner:DescribeAutoScalingConfiguration on the deploy role)"
+          fi
       - name: Apply
         if: inputs.apply == 'APPLY'
         run: |
