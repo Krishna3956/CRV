@@ -1,21 +1,30 @@
 import { ImageResponse } from "next/og";
 import { getToolByName } from "@/lib/repository/queries";
+import { ogImageResponse, readOgImage, writeOgImage } from "@/lib/og/store";
 import { formatCount } from "../../../lib/format/number";
 
 export const alt = "MCP server on TrackMCP";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
+
+/* `revalidate` alone does not keep this render: the standalone server has no
+   persistent incremental cache, so Next's copy dies with the instance and every
+   restart renders cold. The bytes are kept in object storage instead (see
+   lib/og/store.ts), keyed by slug, so a slug is rendered once and then read. */
 export const revalidate = 21600;
 export const dynamic = "force-static";
 
 export default async function ToolOgImage({ params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
+  const cacheKey = `tool/${name}.png`;
+  const stored = await readOgImage(cacheKey);
+  if (stored) return ogImageResponse(stored.bytes, stored.contentType);
   const tool = await getToolByName(name);
   const repo = tool?.repo_name || decodeURIComponent(name);
   const desc = (tool?.description || "A Model Context Protocol server in the TrackMCP directory.").slice(0, 140);
   const stars = tool?.stars || 0;
 
-  return new ImageResponse(
+  const rendered = new ImageResponse(
     (
       <div
         style={{
@@ -83,4 +92,7 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
     ),
     { ...size }
   );
+  const bytes = await rendered.arrayBuffer();
+  await writeOgImage(cacheKey, bytes, contentType);
+  return ogImageResponse(bytes, contentType);
 }

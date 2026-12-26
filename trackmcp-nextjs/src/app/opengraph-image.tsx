@@ -1,11 +1,19 @@
 import { ImageResponse } from "next/og";
+import { ogImageResponse, readOgImage, writeOgImage } from "@/lib/og/store";
 
 export const alt = "TrackMCP, analytics for your MCP server";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function OpengraphImage() {
-  return new ImageResponse(
+/* Same reasoning as the per-tool route: this image is identical for every
+   request, so it is rendered once and kept in object storage rather than
+   re-rendered by each new instance. */
+const CACHE_KEY = "root.png";
+
+export default async function OpengraphImage() {
+  const stored = await readOgImage(CACHE_KEY);
+  if (stored) return ogImageResponse(stored.bytes, stored.contentType);
+  const rendered = new ImageResponse(
     (
       <div
         style={{
@@ -72,4 +80,7 @@ export default function OpengraphImage() {
     ),
     { ...size }
   );
+  const bytes = await rendered.arrayBuffer();
+  await writeOgImage(CACHE_KEY, bytes, contentType);
+  return ogImageResponse(bytes, contentType);
 }
