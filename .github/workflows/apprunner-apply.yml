@@ -10,7 +10,7 @@ on:
       max_old_space_mb:
         description: "Node heap ceiling in MB (NODE_OPTIONS=--max-old-space-size)"
         required: false
-        default: "3072"
+        default: "2048"
       health_path:
         description: "Health check path"
         required: false
