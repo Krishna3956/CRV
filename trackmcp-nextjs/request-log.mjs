@@ -207,6 +207,14 @@ function clientOf(request) {
   };
 }
 
+/* A request id, so an arrival and its completion can be paired exactly. Without
+   one, a hang can only be inferred by counting arrivals against completions per
+   minute, which is wrong the moment a slow request spans the boundary and says
+   nothing about *which* probe hung. The counter is per process, and a process
+   restart resets it, so the pairing only means anything within one instance. */
+let requestSeq = 0;
+let requestsInFlight = 0;
+
 function install() {
   if (http[installed]) return false;
   http[installed] = true;
@@ -220,6 +228,14 @@ function install() {
 
     void armProfiler();
     const startedAt = process.hrtime.bigint();
+    const rid = ++requestSeq;
+    requestsInFlight += 1;
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      requestsInFlight -= 1;
+    };
     /* A request that never finishes writes no line, so a timed-out health probe
        leaves no trace at all - which is why a failing probe has been invisible.
        Record the arrival for the API routes and the health path before any work
@@ -232,6 +248,8 @@ function install() {
           m: typeof request.method === "string" ? request.method.slice(0, 10) : "GET",
           p: arrivalRoute,
           ev: "arrival",
+          rid,
+          inflight: requestsInFlight,
           ...clientOf(request),
         }) + "\n");
       } catch {
@@ -243,6 +261,7 @@ function install() {
     const route = routeOf(request.url);
 
     response.once("finish", () => {
+      settle();
       try {
         const after = process.memoryUsage();
         recordGrowth(route, after.arrayBuffers - before.arrayBuffers, after.rss - before.rss);
@@ -253,6 +272,8 @@ function install() {
             p: route,
             s: response.statusCode,
             ms: Math.round(Number(process.hrtime.bigint() - startedAt) / 1e6),
+            rid,
+            inflight: requestsInFlight,
             rss: megabytes(after.rss),
             heap: megabytes(after.heapUsed),
             ab: megabytes(after.arrayBuffers),
@@ -266,6 +287,10 @@ function install() {
         // Logging must never break a response.
       }
     });
+
+    /* A request whose socket closes without finishing never emits "finish", and
+       counting it as in-flight forever would make the number meaningless. */
+    response.once("close", settle);
 
     return originalEmit.call(this, event, ...args);
   };
