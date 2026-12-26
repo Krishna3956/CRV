@@ -15,6 +15,10 @@ on:
         description: "CloudWatch window end (ISO8601 UTC), optional"
         required: false
         default: ""
+      filter_pattern:
+        description: "CloudWatch filter pattern, e.g. \"FATAL\" or \"\" for everything"
+        required: false
+        default: ""
 
 permissions:
   id-token: write
@@ -77,15 +81,41 @@ jobs:
           echo "$groups"
           start="${{ inputs.window_start }}"
           end="${{ inputs.window_end }}"
+          pattern="${{ inputs.filter_pattern }}"
+          # filter-log-events returns the FIRST 200 events in the window. Once the
+          # application log carries one line per request, that is about twenty
+          # seconds of traffic, so a wide window silently truncates before the
+          # events worth reading. Pass a pattern to ask for only the lines you
+          # want (FATAL, a route path, a profiler line) and a long window then
+          # works.
           for g in $groups; do
             case "$g" in *trackmcp-web*) ;; *) continue;; esac
             echo "--- $g ---"
             if [ -n "$start" ] && [ -n "$end" ]; then
-              aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
-                --start-time "$(date -d "$start" +%s000)" --end-time "$(date -d "$end" +%s000)" \
-                --limit 200 --output json 2>&1 | head -c 12000
+              from="$(date -d "$start" +%s000)"
+              to="$(date -d "$end" +%s000)"
             else
-              aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
-                --start-time "$(( ($(date +%s) - 3600) * 1000 ))" --limit 200 --output json 2>&1 | head -c 12000
+              from="$(( ($(date +%s) - 3600) * 1000 ))"
+              to=""
+            fi
+            if [ -n "$pattern" ]; then
+              if [ -n "$to" ]; then
+                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                  --start-time "$from" --end-time "$to" --filter-pattern "$pattern" \
+                  --limit 200 --output json 2>&1 | head -c 12000
+              else
+                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                  --start-time "$from" --filter-pattern "$pattern" \
+                  --limit 200 --output json 2>&1 | head -c 12000
+              fi
+            else
+              if [ -n "$to" ]; then
+                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                  --start-time "$from" --end-time "$to" \
+                  --limit 200 --output json 2>&1 | head -c 12000
+              else
+                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                  --start-time "$from" --limit 200 --output json 2>&1 | head -c 12000
+              fi
             fi
           done
