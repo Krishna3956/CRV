@@ -72,10 +72,17 @@ jobs:
              HealthyThreshold: 1, UnhealthyThreshold: ($unhealthy | tonumber)}
           ' current.json > health.json
 
-          echo "--- current env ---"
-          jq '.SourceConfiguration.ImageRepository.ImageConfiguration' current.json
+          # Names only. The values are production secrets and this log is
+          # readable by anyone with repository read access, so the keys are
+          # printed and the values never are.
+          echo "--- current env (names only) ---"
+          jq '.SourceConfiguration.ImageRepository.ImageConfiguration
+              | .RuntimeEnvironmentVariables = ((.RuntimeEnvironmentVariables // {}) | with_entries(.value = "redacted"))' current.json
           echo "--- next source ---"
-          jq '{image: .ImageRepository.ImageIdentifier, type: .ImageRepository.ImageRepositoryType, config: .ImageRepository.ImageConfiguration, auto: .AutoDeploymentsEnabled}' source.json
+          jq '{image: .ImageRepository.ImageIdentifier, type: .ImageRepository.ImageRepositoryType,
+               config: (.ImageRepository.ImageConfiguration
+                 | .RuntimeEnvironmentVariables = ((.RuntimeEnvironmentVariables // {}) | with_entries(.value = "redacted"))),
+               auto: .AutoDeploymentsEnabled}' source.json
           echo "--- next health ---"
           cat health.json
           echo "--- autoscaling ---"
@@ -100,4 +107,4 @@ jobs:
             [ "$status" = "RUNNING" ] && break
             sleep 15
           done
-          aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1             --query 'Service.{Status:Status,Instance:InstanceConfiguration,HealthCheck:HealthCheckConfiguration,Env:SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables}' --output json
+          aws apprunner describe-service --service-arn "$SERVICE_ARN" --region ap-south-1             --query 'Service.{Status:Status,Instance:InstanceConfiguration,HealthCheck:HealthCheckConfiguration}' --output json
