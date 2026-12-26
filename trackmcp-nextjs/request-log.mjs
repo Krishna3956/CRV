@@ -196,6 +196,20 @@ async function armProfiler() {
    and a probe that times out is otherwise invisible in this log. */
 const HEALTH_PATH = process.env.TRACKMCP_HEALTH_PATH || "/docs/protocol";
 
+/**
+ * Routes whose silence is worth a line even when the request never finishes.
+ *
+ * The health path used to be a single constant, which meant that changing the
+ * platform's health check target made the new target invisible: arrivals were
+ * logged for the old path and nothing at all for the new one, so the very
+ * change that was supposed to be measured could not be. Every health route is
+ * covered now, whatever the platform is pointed at, and the configured path is
+ * still included in case it ever moves off that prefix.
+ */
+function isWatchedRoute(route) {
+  return route.startsWith("/api/v1/") || route.startsWith("/api/health") || route === HEALTH_PATH;
+}
+
 function clientOf(request) {
   const forwarded = request.headers["x-forwarded-for"];
   const first = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "";
@@ -241,7 +255,7 @@ function install() {
        Record the arrival for the API routes and the health path before any work
        starts, so the request is visible whether or not it completes. */
     const arrivalRoute = routeOf(request.url);
-    if (arrivalRoute.startsWith("/api/v1/") || arrivalRoute === HEALTH_PATH) {
+    if (isWatchedRoute(arrivalRoute)) {
       try {
         process.stdout.write(JSON.stringify({
           t: new Date().toISOString(),
@@ -300,7 +314,7 @@ function install() {
       if (settled) return;
       settle();
       const closedRoute = routeOf(request.url);
-      if (!closedRoute.startsWith("/api/v1/") && closedRoute !== HEALTH_PATH) return;
+      if (!isWatchedRoute(closedRoute)) return;
       try {
         process.stdout.write(
           JSON.stringify({
