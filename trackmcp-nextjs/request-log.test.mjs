@@ -18,10 +18,21 @@ async function withServer(run) {
 }
 
 function captureStdout() {
+  // Only complete lines that start with "{" are kept. The test runner shares
+  // this stream, and a single write can land mid-line, so the buffer holds the
+  // unfinished tail until its newline arrives instead of parsing half an object.
   const lines = [];
+  let pending = "";
   const original = process.stdout.write.bind(process.stdout);
   process.stdout.write = (chunk) => {
-    lines.push(typeof chunk === "string" ? chunk : chunk.toString());
+    const text = typeof chunk === "string" ? chunk : chunk.toString();
+    // The runner writes its own report to this stream. Ignore it unless a
+    // partial log line is already waiting, so the two never get glued together.
+    if (!pending && !text.trimStart().startsWith("{")) return true;
+    pending += text;
+    const parts = pending.split("\n");
+    pending = parts.pop();
+    for (const part of parts) if (part.trim().startsWith("{")) lines.push(part);
     return true;
   };
   return {
@@ -37,7 +48,7 @@ test("a request writes one line with method, route, status and memory deltas", a
   try {
     await withServer(async (port) => {
       await new Promise((resolve, reject) => {
-        const request = http.request({ host: "127.0.0.1", port, path: "/api/health?token=secret#frag" }, (response) => {
+        const request = http.request({ host: "127.0.0.1", port, path: "/dashboard?token=secret#frag" }, (response) => {
           response.resume();
           response.on("end", resolve);
         });
@@ -49,18 +60,12 @@ test("a request writes one line with method, route, status and memory deltas", a
     captured.restore();
   }
 
-  // Join the chunks before splitting: a write can land mid-line, and splitting
-  // each chunk on its own would hand JSON.parse half an object.
-  const entries = captured.lines
-    .join("")
-    .split("\n")
-    .filter((line) => line.trim().startsWith("{") && line.trim().endsWith("}"))
-    .map((line) => JSON.parse(line));
+  const entries = captured.lines.map((line) => JSON.parse(line));
 
   assert.equal(entries.length, 1, "exactly one line per request");
   const [entry] = entries;
   assert.equal(entry.m, "GET");
-  assert.equal(entry.p, "/api/health", "the query string is not logged");
+  assert.equal(entry.p, "/dashboard", "the query string is not logged");
   assert.equal(entry.s, 204);
   for (const key of ["rss", "heap", "ab", "drss", "dheap", "dab"]) {
     assert.equal(typeof entry[key], "number", `${key} must be a number`);
@@ -90,6 +95,9 @@ test("an arrival and its completion carry the same id, so a hang can be named", 
   const captured = captureStdout();
   try {
     await withServer(async (port) => {
+      // Only this request's lines matter; anything captured before it belongs to
+      // an earlier test or to the runner itself.
+      captured.lines.length = 0;
       await new Promise((resolve, reject) => {
         const request = http.request({ host: "127.0.0.1", port, path: "/api/v1/ingest" }, (response) => {
           response.resume();
@@ -103,13 +111,7 @@ test("an arrival and its completion carry the same id, so a hang can be named", 
     captured.restore();
   }
 
-  // Join the chunks before splitting: a write can land mid-line, and splitting
-  // each chunk on its own would hand JSON.parse half an object.
-  const entries = captured.lines
-    .join("")
-    .split("\n")
-    .filter((line) => line.trim().startsWith("{") && line.trim().endsWith("}"))
-    .map((line) => JSON.parse(line));
+  const entries = captured.lines.map((line) => JSON.parse(line));
 
   const arrival = entries.find((entry) => entry.ev === "arrival");
   const completion = entries.find((entry) => entry.ev !== "arrival");
