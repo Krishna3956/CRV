@@ -76,6 +76,7 @@ export type ArtKey =
   | "analytics-architecture-cover"
   | "analytics-architecture-detail"
   | "client-split"
+  | "rate-budget"
   | "default";
 
 const C = {
@@ -940,6 +941,42 @@ function ClientSplit() {
   );
 }
 
+function RateBudget() {
+  const segs = [
+    { w: 130, label: "read", c: C.brand, tone: "24/60", x: 56 },
+    { w: 84, label: "query", c: C.ink, tone: "6/15", x: 192 },
+    { w: 70, label: "write", c: C.red, tone: "10/10", x: 282 },
+  ];
+  let cursor = 56;
+  return (
+    <>
+      <Bg />
+      <text x="56" y="72" fontFamily="system-ui" fontSize="12" fill={C.muted}>Budget per identity, per minute</text>
+      <g>
+        {segs.map((s) => {
+          const el = <rect key={s.label} x={cursor} y="86" width={s.w - 6} height="34" rx="6" fill={s.c} />;
+          cursor += s.w;
+          return el;
+        })}
+      </g>
+      <g>
+        {segs.map((s) => (
+          <g key={s.label}>
+            <text x={s.x} y="144" fontFamily="monospace" fontSize="10" fill={C.body}>{s.label}</text>
+            <text x={s.x} y="158" fontFamily="monospace" fontSize="10" fill={s.c === C.red ? C.red : C.faint}>{s.tone}</text>
+          </g>
+        ))}
+      </g>
+      <rect x="368" y="80" width="88" height="46" rx="8" fill={C.redSoft} stroke={C.red} strokeWidth="1.5" strokeDasharray="5 4" />
+      <text x="412" y="100" textAnchor="middle" fontFamily="monospace" fontSize="12" fill={C.red}>429</text>
+      <text x="412" y="116" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.red}>retry 30s</text>
+      <path d="M362 103 H352" stroke={C.faint} strokeWidth="2" strokeDasharray="4 4" />
+      <path d="M352 103 l7 -4 v8 z" fill={C.faint} />
+      <text x="56" y="196" fontFamily="monospace" fontSize="10" fill={C.muted}>retries count against the same budget</text>
+    </>
+  );
+}
+
 function Default() {
   return (
     <>
@@ -964,6 +1001,7 @@ const SCENES: Record<ArtKey, () => React.ReactElement> = {
   funnel: Funnel,
   clients: Clients,
   "client-split": ClientSplit,
+  "rate-budget": RateBudget,
   latency: Latency,
   schema: Schema,
   layers: Layers,
