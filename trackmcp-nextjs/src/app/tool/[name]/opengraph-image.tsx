@@ -93,6 +93,9 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
     { ...size }
   );
   const bytes = await rendered.arrayBuffer();
-  await writeOgImage(cacheKey, bytes, contentType);
+  /* Only a real tool's image is kept. A slug that is not listed yet would
+     otherwise store the fallback picture under a key that is never re-rendered
+     once the listing exists. */
+  if (tool) await writeOgImage(cacheKey, bytes, contentType);
   return ogImageResponse(bytes, contentType);
 }
