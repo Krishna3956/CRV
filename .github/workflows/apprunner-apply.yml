@@ -78,6 +78,8 @@ jobs:
           jq '{image: .ImageRepository.ImageIdentifier, type: .ImageRepository.ImageRepositoryType, config: .ImageRepository.ImageConfiguration, auto: .AutoDeploymentsEnabled}' source.json
           echo "--- next health ---"
           cat health.json
+          echo "--- autoscaling ---"
+          jq '.AutoscalingConfiguration' current.json
       - name: Apply
         if: inputs.apply == 'APPLY'
         run: |
