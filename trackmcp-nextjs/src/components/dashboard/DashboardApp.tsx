@@ -5044,7 +5044,7 @@ function ClientsView({
               {people.growth.length ? (
                 <AccountGrowthChart points={people.growth} />
               ) : (
-                <p className="py-6 text-sm text-muted">{(people.who_is_using_it?.active_accounts ?? 0) > 0 ? "Account groups were observed, but there is not enough weekly history yet to chart growth." : "No account activity was observed in this period."}</p>
+                <p className="py-6 text-sm text-muted">{(people.active_accounts ?? 0) > 0 ? "Account groups were observed, but there is not enough weekly history yet to chart growth." : "No account activity was observed in this period."}</p>
               )}
               <p className="mt-4 text-xs leading-relaxed text-faint">This is account-group activity, not a count of people. Groups are only counted when the server supplied a verified identity signal.</p>
             </Panel>
