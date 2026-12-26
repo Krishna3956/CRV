@@ -79,7 +79,7 @@ jobs:
           echo "--- next health ---"
           cat health.json
           echo "--- autoscaling ---"
-          jq '.AutoscalingConfiguration' current.json
+          jq '.AutoScalingConfigurationSummary' current.json
       - name: Apply
         if: inputs.apply == 'APPLY'
         run: |
