@@ -1332,7 +1332,9 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
     transports: transports.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
     methods: methods.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
     tool_calls: calls.length, sessions: workflowRows.length, errors: calls.filter(failed).length,
-    completion_rate: explicitStarted > 0 ? explicitCompleted / explicitStarted : workflowRows.length ? completed / workflowRows.length : null,
+    // A completion rate needs a start signal. Without one the denominator
+    // would be invented, so report null instead of a confident number.
+    completion_rate: explicitStarted > 0 ? explicitCompleted / explicitStarted : null,
     completion_source: completionSource, correlation_quality: correlationQuality, correlation_handle_source: correlationHandleSource,
     intent_sources: intentSources,
     missing_capabilities: [...missingCapabilities.entries()].map(([name, reports]) => ({ name: name.slice(0, 256), reports })).sort((a, b) => b.reports - a.reports || a.name.localeCompare(b.name)).slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
