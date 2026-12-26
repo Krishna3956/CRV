@@ -80,6 +80,9 @@ jobs:
           cat health.json
           echo "--- autoscaling ---"
           jq '.AutoScalingConfigurationSummary' current.json
+          echo "--- autoscaling limits ---"
+          ascar=$(jq -r '.AutoScalingConfigurationSummary.AutoScalingConfigurationArn' current.json)
+          aws apprunner describe-auto-scaling-configuration --auto-scaling-configuration-arn "$ascar" --region ap-south-1 --query 'AutoScalingConfiguration.{Min:MinSize,Max:MaxSize,MaxConcurrency:MaxConcurrency}' --output json
       - name: Apply
         if: inputs.apply == 'APPLY'
         run: |
