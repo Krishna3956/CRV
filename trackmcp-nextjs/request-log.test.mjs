@@ -64,7 +64,54 @@ test("a request writes one line with method, route, status and memory deltas", a
   }
   assert.ok(Number.isInteger(entry.ms) && entry.ms >= 0);
   assert.equal(JSON.stringify(entry).includes("secret"), false, "no query value in the line");
-  assert.deepEqual(Object.keys(entry).sort(), ["ab", "dab", "dheap", "drss", "heap", "m", "ms", "p", "rss", "s", "t"]);
+  assert.ok(Number.isInteger(entry.rid) && entry.rid > 0, "every request carries an id");
+  assert.ok(Number.isInteger(entry.inflight) && entry.inflight >= 0, "in-flight count is a number");
+  assert.deepEqual(Object.keys(entry).sort(), [
+    "ab",
+    "dab",
+    "dheap",
+    "drss",
+    "heap",
+    "inflight",
+    "m",
+    "ms",
+    "p",
+    "rid",
+    "rss",
+    "s",
+    "t",
+  ]);
+});
+
+test("an arrival and its completion carry the same id, so a hang can be named", async () => {
+  const captured = captureStdout();
+  try {
+    await withServer(async (port) => {
+      await new Promise((resolve, reject) => {
+        const request = http.request({ host: "127.0.0.1", port, path: "/api/v1/ingest" }, (response) => {
+          response.resume();
+          response.on("end", resolve);
+        });
+        request.on("error", reject);
+        request.end();
+      });
+    });
+  } finally {
+    captured.restore();
+  }
+
+  const entries = captured.lines
+    .flatMap((line) => line.split("\n"))
+    .filter((line) => line.trim().startsWith("{"))
+    .map((line) => JSON.parse(line));
+
+  const arrival = entries.find((entry) => entry.ev === "arrival");
+  const completion = entries.find((entry) => entry.ev !== "arrival");
+  assert.ok(arrival, "the ingest route writes an arrival line");
+  assert.ok(completion, "and a completion line");
+  assert.equal(arrival.rid, completion.rid, "the two lines share one id");
+  assert.equal(arrival.inflight, 1, "the arrival counts itself as in flight");
+  assert.equal(completion.inflight, 0, "the completion leaves nothing in flight");
 });
 
 test("routeOf strips the query, keeps the path, and caps its length", () => {
