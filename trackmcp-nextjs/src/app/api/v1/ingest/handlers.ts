@@ -84,6 +84,16 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     .eq("key_hash", hashTrackMCPKey(apiKey))
     .maybeSingle();
   if (keyError || !key || key.revoked_at) {
+    /* Enough to tell one broken integration retrying from a spray, and nothing
+       recoverable: a short digest of the presented key, never the key or any
+       part of it, plus the record it resolved to when it resolved at all. */
+    const keyDigest = hashTrackMCPKey(apiKey).slice(0, 8);
+    console.warn("TrackMCP ingest auth rejected", {
+      key_digest: keyDigest,
+      key_record: key?.id ?? null,
+      revoked: Boolean(key?.revoked_at),
+      reason: keyError ? "lookup_failed" : key ? "revoked" : "unknown_key",
+    });
     if (keyError) console.error("TrackMCP API key lookup failed", { code: keyError.code, message: keyError.message });
     return NextResponse.json({ error: "Invalid or revoked API key." }, { status: 401 });
   }

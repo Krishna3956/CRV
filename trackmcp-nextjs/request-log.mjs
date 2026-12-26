@@ -187,6 +187,21 @@ async function armProfiler() {
   }
 }
 
+/* Caller identity for the API routes only. An unauthorised burst is impossible
+   to attribute without it, and attributing it is the difference between one
+   broken integration retrying and a spray. Kept off every other route: page
+   traffic does not need an address stored for it. */
+function clientOf(request) {
+  const forwarded = request.headers["x-forwarded-for"];
+  const first = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "";
+  const ip = first || (request.socket && request.socket.remoteAddress) || "";
+  const rawUa = request.headers["user-agent"];
+  return {
+    ip: typeof ip === "string" ? ip.slice(0, 64) : "",
+    ua: typeof rawUa === "string" ? rawUa.slice(0, 80) : "",
+  };
+}
+
 function install() {
   if (http[installed]) return false;
   http[installed] = true;
@@ -221,6 +236,7 @@ function install() {
             drss: megabytes(after.rss - before.rss),
             dheap: megabytes(after.heapUsed - before.heapUsed),
             dab: megabytes(after.arrayBuffers - before.arrayBuffers),
+            ...(route.startsWith("/api/v1/") ? clientOf(request) : {}),
           }) + "\n",
         );
       } catch {
