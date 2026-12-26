@@ -34,6 +34,11 @@ const nextConfig: NextConfig = {
       { source: "/mcp", destination: "/repository", permanent: true },
       { source: "/directory", destination: "/repository", permanent: true },
       { source: "/tools/test-mcp-server", destination: "/tools/mcp-server-tester", permanent: true },
+      // The two docs URLs developers guess first. Neither page exists, so send
+      // them somewhere real instead of a 404. Temporary on purpose: a real
+      // quickstart page may be worth writing later.
+      { source: "/docs/node", destination: "/docs/typescript", permanent: false },
+      { source: "/docs/quickstart", destination: "/docs", permanent: false },
     ];
   },
   async rewrites() {
