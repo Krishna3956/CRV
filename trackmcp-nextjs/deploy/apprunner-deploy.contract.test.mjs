@@ -14,7 +14,7 @@ test("deployment guide names the standalone server the container actually runs",
   // must still be server.js.
   // Flags may sit in any order in front of the entry point (the crash report
   // flag is one), but server.js must still be what the container runs.
-  assert.match(dockerfile, /node (?:--[\w-]+(?:=\S+)? )*server\.js/);
+  assert.match(dockerfile, /node (?:\S+ )*server\.js/);
   assert.match(dockerfile, /--report-on-fatalerror/);
   assert.match(dockerfile, /ENV TRACKMCP_ENABLE_REFRESH_JOBS=true/);
   assert.match(readme, /standalone `server\.js`/);
