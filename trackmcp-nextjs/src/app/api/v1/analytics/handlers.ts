@@ -487,7 +487,16 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       : undefined;
     const family = typeof hintedFamily === "string" ? hintedFamily : protocolFamilyForMethod(event.mcp_method);
     if (family !== "sampling" && family !== "elicitation" && family !== "completion" && family !== "tasks" && family !== "control_signal" && family !== "resources" && family !== "prompts" && family !== "tools" && family !== "subscriptions" && family !== "notifications" && family !== "roots" && family !== "logging") return [];
-    const outcome = event.is_error === true || event.success === false ? "failed" : event.result_type === "input_required" ? "pending" : event.result_type === "complete" ? "completed" : "unknown";
+    // An explicit success flag is a terminal signal: the call returned without
+    // error. Only a missing or null flag stays unknown, so an absent field is
+    // never read as success.
+    const outcome = event.is_error === true || event.success === false
+      ? "failed"
+      : event.result_type === "input_required"
+        ? "pending"
+        : event.result_type === "complete" || event.success === true
+          ? "completed"
+          : "unknown";
     const metadata = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
       && event.payload._trackmcp && typeof event.payload._trackmcp === "object" && !Array.isArray(event.payload._trackmcp)
       ? event.payload._trackmcp as Record<string, unknown>
