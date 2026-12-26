@@ -83,3 +83,24 @@ export function routeMemoryGrowth(): Record<string, { array_buffers_mb: number; 
   }
   return out;
 }
+
+/**
+ * The profiler's own state, published by the preload on a global. Kept separate
+ * from the route counters because it answers a different question: not where the
+ * memory went, but whether the thing that would tell us is running at all.
+ */
+export type ProfilerState = {
+  armed: boolean;
+  reason?: string;
+  trigger_mb?: number;
+  heap_limit_mb?: number;
+  check_interval_ms?: number;
+  heap_used_mb?: number;
+  at?: string;
+};
+
+export function profilerState(): ProfilerState {
+  const state = (globalThis as { [key: symbol]: unknown })[Symbol.for("trackmcp.profiler")];
+  if (state && typeof state === "object") return state as ProfilerState;
+  return { armed: false, reason: "preload did not report" };
+}

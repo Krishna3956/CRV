@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import os from "node:os";
-import { recordRoute, routeCounts, routeMemoryGrowth } from "../../../lib/diagnostics/route-counters.ts";
+import { profilerState, recordRoute, routeCounts, routeMemoryGrowth } from "../../../lib/diagnostics/route-counters.ts";
 import { getHeapSpaceStatistics, getHeapStatistics } from "node:v8";
 import { NextResponse } from "next/server.js";
 
@@ -118,6 +118,7 @@ export function GET() {
       })),
       requests: routeCounts(),
       route_memory: routeMemoryGrowth(),
+      profiler: profilerState(),
       samples: diagnostics.samples.slice(-MAX_SAMPLES),
       node_options: typeof process.env.NODE_OPTIONS === "string" ? process.env.NODE_OPTIONS : null,
       uptime_s: Math.round(process.uptime()),
