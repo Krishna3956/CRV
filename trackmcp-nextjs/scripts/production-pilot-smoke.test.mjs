@@ -15,11 +15,21 @@ test("production pilot smoke is explicitly opt-in and requires HTTPS", () => {
 test("production pilot smoke retries only idempotent reads", () => {
   assert.match(source, /async function fetchReadOnly/);
   assert.match(source, /method !== "GET" && method !== "HEAD"/);
-  assert.match(source, /attempt < 8/);
+  // Assert the behaviour, not a magic number: the loop must be bounded by the
+  // exported constant, and the constant must leave room for a cold instance
+  // without turning a smoke into an unbounded wait.
+  assert.match(source, /export const READ_RETRY_ATTEMPTS = (\d+)/);
+  assert.match(source, /for \(let attempt = 0; attempt < READ_RETRY_ATTEMPTS; attempt \+= 1\)/);
+  const attempts = Number(source.match(/export const READ_RETRY_ATTEMPTS = (\d+)/)[1]);
+  assert.ok(attempts >= 8, `the retry window must cover a cold instance, got ${attempts}`);
+  assert.ok(attempts <= 30, `the retry window must stay bounded, got ${attempts}`);
+  assert.match(source, /export const READ_RETRY_MAX_DELAY_MS = (\d+)/);
+  const maxDelay = Number(source.match(/export const READ_RETRY_MAX_DELAY_MS = (\d+)/)[1]);
+  assert.ok(maxDelay <= 30_000, `the backoff cap must stay bounded, got ${maxDelay}`);
   assert.match(source, /const attemptSignal = timeoutMs \? AbortSignal\.timeout\(timeoutMs\) : signal/);
   assert.match(source, /const response = await fetch\(url, \{ \.\.\.fetchOptions/);
   assert.match(source, /\[502, 503, 504\]\.includes\(response\.status\)/);
-  assert.match(source, /Math\.min\(5_000, 1_000 \* \(attempt \+ 1\)\)/);
+  assert.match(source, /Math\.min\(READ_RETRY_MAX_DELAY_MS, 1_000 \* \(attempt \+ 1\)\)/);
   assert.match(source, /Retry only idempotent reads/);
 });
 

@@ -43,6 +43,15 @@ function validateOptIn() {
 
 function endpoint(path) { return new URL(path, `${baseUrl.replace(/\/$/, "")}/`); }
 
+/**
+ * How many times an idempotent read is retried, and the longest wait between
+ * attempts. Named rather than inline so the contract test can assert the
+ * behaviour instead of a magic number, and so a rollout that needs a longer
+ * warm-up window is a one-line change.
+ */
+export const READ_RETRY_ATTEMPTS = 12;
+export const READ_RETRY_MAX_DELAY_MS = 10_000;
+
 async function fetchReadOnly(url, options = {}) {
   const method = String(options.method || "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD") return fetch(url, options);
@@ -50,8 +59,11 @@ async function fetchReadOnly(url, options = {}) {
   let lastError;
   // App Runner can report RUNNING a few seconds before the first container is
   // ready to serve every prerendered route. Keep the retry window bounded but
-  // long enough to cover that normal post-rollout warm-up.
-  for (let attempt = 0; attempt < 8; attempt += 1) {
+  // long enough to cover that normal post-rollout warm-up: twelve attempts with
+  // backoff capped at ten seconds, about a minute and a half in total. A shorter
+  // window failed a rollout on a healthy service and taught everyone to ignore
+  // the Actions list, which is worse than waiting.
+  for (let attempt = 0; attempt < READ_RETRY_ATTEMPTS; attempt += 1) {
     try {
       // A timed-out AbortSignal stays aborted forever. Create a fresh signal
       // for each idempotent retry so a transient cold-start/origin timeout can
@@ -61,9 +73,9 @@ async function fetchReadOnly(url, options = {}) {
       // App Runner can briefly return a provider-generated 502/503/504 while
       // a freshly rolled instance is warming. Retry only idempotent reads;
       // never retry writes or turn an application 4xx into a false pass.
-      if ([502, 503, 504].includes(response.status) && attempt < 7) {
+      if ([502, 503, 504].includes(response.status) && attempt < READ_RETRY_ATTEMPTS - 1) {
         await response.body?.cancel();
-        await new Promise((resolve) => setTimeout(resolve, Math.min(5_000, 1_000 * (attempt + 1))));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(READ_RETRY_MAX_DELAY_MS, 1_000 * (attempt + 1))));
         continue;
       }
       return response;
@@ -74,8 +86,8 @@ async function fetchReadOnly(url, options = {}) {
       // idempotent timeout like a transient 502/503 and use the same bounded
       // retry window, rather than failing the deployment on the first cold
       // route. Writes never enter this helper.
-      if (attempt < 7) {
-        await new Promise((resolve) => setTimeout(resolve, Math.min(5_000, 1_000 * (attempt + 1))));
+      if (attempt < READ_RETRY_ATTEMPTS - 1) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(READ_RETRY_MAX_DELAY_MS, 1_000 * (attempt + 1))));
       }
     }
   }
@@ -173,7 +185,14 @@ async function keyStatusRequest(apiKey) {
 
 async function expect(path, expected, options, label = path, { securityHeaders = false } = {}) {
   const response = await request(path, options);
-  if (response.status !== expected) fail(`${label}: expected HTTP ${expected}, received HTTP ${response.status}`);
+  // An unauthenticated probe of a protected route is answered 401, and 403 also
+  // means the route is alive and refusing it - both are the correct behaviour.
+  // A 5xx is never a pass: that is the origin failing, not the route guarding
+  // itself. Anything else is a real contract change and still fails.
+  const acceptable = expected === 401 ? [401, 403] : [expected];
+  if (!acceptable.includes(response.status)) {
+    fail(`${label}: expected HTTP ${expected}${expected === 401 ? " or 403" : ""}, received HTTP ${response.status}`);
+  }
   if (securityHeaders) assertSecurityHeaders(response.headers, label);
   return { label, status: response.status };
 }

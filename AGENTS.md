@@ -161,3 +161,25 @@ The owner cancelled the Chinese SEO plan on 2026-11-06. Do not revive its
 routes, sitemaps, hreflang, Baidu targeting, or archived task branches unless
 the owner explicitly requests a new Chinese SEO project. Existing Chinese
 localization is a separate feature.
+
+## Never replace a whole file through GitHub's web editor
+
+On 2026-12-26 an edit to `.github/workflows/deploy.yml` truncated it from 506
+lines to 43 and committed cleanly, with no error and a diff that looked
+plausible. GitHub's file editor renders only the visible lines, so a
+select-all-and-retype keeps what is on screen and drops the rest. The contract
+test caught it before it reached `main`; nothing else would have.
+
+Rules that follow from it:
+
+- More than a few lines: edit locally and push. Not through the web editor.
+- Small change in the web editor: a targeted insert at the cursor, never a
+  whole-document replacement.
+- After any edit made through a web UI, verify the committed bytes from the
+  API - line count and size against the version you meant to write - rather
+  than trusting the editor's own view of the file. `deploy.yml` should be
+  roughly 500 lines with a `deploy` job; a run that fails with no jobs is the
+  signature of a truncated workflow.
+
+A workflow file with no jobs still triggers, and produces a run with no jobs.
+That looks like a filter problem in the logs and is not one.
