@@ -289,8 +289,35 @@ function install() {
     });
 
     /* A request whose socket closes without finishing never emits "finish", and
-       counting it as in-flight forever would make the number meaningless. */
-    response.once("close", settle);
+       counting it as in-flight forever would make the number meaningless.
+
+       It also left no trace, which made a probe that hung indistinguishable from
+       a probe that was answered and then abandoned - the one question standing
+       between the log and the reason instances are replaced. Write the line on
+       close, but only when the response never finished, and only for the routes
+       whose silence matters: the API and the health path. */
+    response.once("close", () => {
+      if (settled) return;
+      settle();
+      const closedRoute = routeOf(request.url);
+      if (!closedRoute.startsWith("/api/v1/") && closedRoute !== HEALTH_PATH) return;
+      try {
+        process.stdout.write(
+          JSON.stringify({
+            t: new Date().toISOString(),
+            m: method,
+            p: closedRoute,
+            ev: "aborted",
+            rid,
+            ms: Math.round(Number(process.hrtime.bigint() - startedAt) / 1e6),
+            inflight: requestsInFlight,
+            ...clientOf(request),
+          }) + "\n",
+        );
+      } catch {
+        /* logging must never break a request */
+      }
+    });
 
     return originalEmit.call(this, event, ...args);
   };
