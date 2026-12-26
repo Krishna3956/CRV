@@ -27,4 +27,16 @@ export const editorial2026Enrichment: Record<string, Enrichment> = {
       note("Evidence before configuration guesses", "If the server logged no request from the failing client, the fix is above the transport. If it logged a tools/list and no tools/call, the catalog is the problem.", 27),
     ],
   },
+  "mcp-server-rate-limits-what-to-return": {
+    art: "rate-budget",
+    takeaways: [
+      "The specification requires rate limiting and defines no response contract, so the shape you choose becomes the contract your integrators code against.",
+      "Key limits on the credential's identity, not on a connection or an IP, because the 2026-07-28 revision removed the session identifier.",
+      "A refusal the model can read beats a bare 429, and a limited write must say whether the work happened.",
+    ],
+    inserts: [
+      fig("rate-budget", "One identity, three tool classes, one shared minute: the budget only protects anything if each class has its own share.", 7),
+      note("Read the refusal twice", "The transport sees a status code. The model sees text. A limit that only the transport can see will be retried until something breaks.", 26),
+    ],
+  },
 };
