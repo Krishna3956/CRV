@@ -72,6 +72,22 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
   const apiKey = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   if (!apiKey) return NextResponse.json({ error: "Missing API key." }, { status: 401 });
 
+  /* Authenticate before doing any work that costs something. A rejected key
+     used to be discovered only after the whole body had been read, parsed and
+     normalised event by event, so an unauthenticated caller could make the
+     server do 200-400ms of CPU per request - and a burst of those was landing
+     on the same single vCPU that answers the health check. Nothing below this
+     point runs for a caller we cannot identify. */
+  const { data: key, error: keyError } = await supabase
+    .from("trackmcp_api_keys")
+    .select("id, workspace_id, service_scope, environment_scope, revoked_at")
+    .eq("key_hash", hashTrackMCPKey(apiKey))
+    .maybeSingle();
+  if (keyError || !key || key.revoked_at) {
+    if (keyError) console.error("TrackMCP API key lookup failed", { code: keyError.code, message: keyError.message });
+    return NextResponse.json({ error: "Invalid or revoked API key." }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     const rawBody = await req.arrayBuffer();
@@ -94,16 +110,6 @@ export function createIngestHandler(getAdmin: typeof getSupabaseAdmin = getSupab
     const result = normalizeTrackMCPEvent(rawEvent);
     if (!result.ok) return invalidBatchResponse(result.reason, 1, 400, { errors: result.errors, missing_fields: result.missingFields });
     normalized.push(result.event);
-  }
-
-  const { data: key, error: keyError } = await supabase
-    .from("trackmcp_api_keys")
-    .select("id, workspace_id, service_scope, environment_scope, revoked_at")
-    .eq("key_hash", hashTrackMCPKey(apiKey))
-    .maybeSingle();
-  if (keyError || !key || key.revoked_at) {
-    if (keyError) console.error("TrackMCP API key lookup failed", { code: keyError.code, message: keyError.message });
-    return NextResponse.json({ error: "Invalid or revoked API key." }, { status: 401 });
   }
   if (normalized.some((event) => !scopeMatches(event.service, key.service_scope) || !scopeMatches(event.environment, key.environment_scope))) {
     return NextResponse.json({ error: "Telemetry does not match this connection key scope." }, { status: 403 });
