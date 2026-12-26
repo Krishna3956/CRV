@@ -22,6 +22,11 @@ on:
       - "trackmcp-nextjs/Dockerfile"
       - "trackmcp-nextjs/entrypoint.*"
       - "trackmcp-nextjs/proxy.ts"
+      # request-log.mjs is copied in by the Dockerfile and preloaded by the container
+      # CMD (--import ./request-log.mjs), so a change to it changes what runs.
+      - "trackmcp-nextjs/request-log.mjs"
+      - "trackmcp-nextjs/instrumentation-client.ts"
+      - "trackmcp-nextjs/.dockerignore"
       - "trackmcp-nextjs/middleware.*"
       - "trackmcp-nextjs/scripts/reconcile-translation-runtime.sh"
       - ".github/workflows/deploy.yml"
