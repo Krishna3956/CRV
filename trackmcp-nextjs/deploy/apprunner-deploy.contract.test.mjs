@@ -12,7 +12,10 @@ test("deployment guide names the standalone server the container actually runs",
   // (`node --import ./request-log.mjs server.js`) because the request log has to
   // see /api/** traffic the proxy matcher never reaches, but the entry point
   // must still be server.js.
-  assert.match(dockerfile, /node (?:--import \S+ )?server\.js/);
+  // Flags may sit in any order in front of the entry point (the crash report
+  // flag is one), but server.js must still be what the container runs.
+  assert.match(dockerfile, /node (?:\S+ )*server\.js/);
+  assert.match(dockerfile, /--report-on-fatalerror/);
   assert.match(dockerfile, /ENV TRACKMCP_ENABLE_REFRESH_JOBS=true/);
   assert.match(readme, /standalone `server\.js`/);
   assert.doesNotMatch(readme, /standard `next start` server/);
