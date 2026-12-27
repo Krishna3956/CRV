@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, X, Loader2, Check, ArrowRight } from "lucide-react";
-import { sendWeb3Form } from "@/lib/web3forms";
 
 /* Submit an MCP tool: opens a modal, posts the GitHub URL to our server route
    which validates, fetches repo metadata, and inserts into Supabase. Same
@@ -60,15 +59,6 @@ export function SubmitToolDialog() {
         setMessage(data.error || "Failed to submit tool.");
         return;
       }
-      void sendWeb3Form({
-        subject: `New MCP submission, ${data.repo_name || url}`,
-        from_name: "TrackMCP · MCP Submit",
-        repository: url,
-        email,
-        wants_featured: "No",
-        how_did_you_hear_about_trackmcp: selfReportedSource,
-        source: "Browse dialog",
-      });
       setStatus("done");
     } catch {
       setStatus("error");
