@@ -352,7 +352,7 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
            to stay ordered is a separate change; this one only restores which
            row is current. */
         for (const bump of plan.bumps) {
-          const bumped = await admin.from("trackmcp_catalog_versions").update({ discovered_at: bump.discovered_at }).eq("workspace_id", job.workspace_id).eq("id", bump.id) as QueryResult<unknown>;
+          const bumped = await admin.from("trackmcp_catalog_versions").update({ discovered_at: bump.discovered_at }).eq("workspace_id", job.workspace_id).eq("id", bump.id) as unknown as QueryResult<unknown>;
           if (bumped.error) return retryable(bumped.error, "catalog_recency", signal?.aborted ?? false);
         }
         return { outcome: "succeeded" as const };
