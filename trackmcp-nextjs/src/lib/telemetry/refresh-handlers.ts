@@ -3,7 +3,7 @@ import type { CanonicalTrackMCPEvent } from "./types.ts";
 import { projectTrackMCPFact, type TrackMCPFact } from "./facts.ts";
 import { persistTrackMCPFacts } from "./fact-writer.ts";
 import { evaluateTrackMCPActionQueue, persistTrackMCPActionQueue } from "./action-queue.ts";
-import { buildCatalogVersionWrites, type CatalogObservationRow, type ExistingCatalogVersion } from "./catalog-refresh.ts";
+import { buildCatalogVersionWrites, planCatalogVersionPersistence, type CatalogObservationRow, type ExistingCatalogVersion } from "./catalog-refresh.ts";
 import { buildCatalogEntityReadWrites, type CatalogEntityReadObservation } from "./catalog-entities.ts";
 import { buildTaskTransitionWrites, persistTrackMCPTaskTransitions } from "./task-transitions.ts";
 import type { RefreshJobHandlerRegistry } from "./refresh-worker.ts";
@@ -24,6 +24,7 @@ type Query = {
   lt?(column: string, value: string): Query;
   order(column: string, options: { ascending: boolean }): Query;
   limit(value: number): PromiseLike<QueryResult<unknown>>;
+  update(values: Record<string, unknown>): Query;
 };
 type RefreshAdmin = { from(table: string): Query & { upsert(rows: unknown[], options: { onConflict: string; ignoreDuplicates: boolean }): PromiseLike<{ error: { code?: string; message: string } | null }> } };
 type RefreshHandlerOptions = { taskTransitionsEnabled?: boolean };
@@ -332,8 +333,29 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
             })),
           }),
         );
-        const persisted = await admin.from("trackmcp_catalog_versions").upsert(writes, { onConflict: "workspace_id,server_id,environment_id,transport,catalog_kind,snapshot_hash", ignoreDuplicates: true });
-        return persisted.error ? retryable(persisted.error, "catalog_upsert", signal?.aborted ?? false) : { outcome: "succeeded" as const };
+        /* A content-keyed upsert can only ever ignore an identical snapshot,
+           so a listing observed again after a bad row was recorded could not
+           become newest again and the number stayed wrong. Rows that collide
+           with an older snapshot of the same content get this observation's
+           recency; rows that already are newest are left untouched. */
+        const plan = planCatalogVersionPersistence(writes, (existing.data || []) as ExistingCatalogVersion[]);
+        console.warn("TrackMCP catalog persistence", JSON.stringify({ workspace_id: job.workspace_id, inserts: plan.inserts.length, bumps: plan.bumps.length, skipped: plan.skipped }));
+        if (plan.inserts.length) {
+          const persisted = await admin.from("trackmcp_catalog_versions").upsert(plan.inserts, { onConflict: "workspace_id,server_id,environment_id,transport,catalog_kind,snapshot_hash", ignoreDuplicates: true });
+          if (persisted.error) return retryable(persisted.error, "catalog_upsert", signal?.aborted ?? false);
+        }
+        /* Known consequence, on purpose: a bumped row moves later in time, so a
+           row that was superseded by it can carry a previous_snapshot_id that
+           points at a row newer than itself. Anything that renders history from
+           this table must order by discovered_at and must not follow
+           previous_snapshot_id expecting a monotonic chain. Rewriting the chain
+           to stay ordered is a separate change; this one only restores which
+           row is current. */
+        for (const bump of plan.bumps) {
+          const bumped = await admin.from("trackmcp_catalog_versions").update({ discovered_at: bump.discovered_at }).eq("workspace_id", job.workspace_id).eq("id", bump.id) as unknown as QueryResult<unknown>;
+          if (bumped.error) return retryable(bumped.error, "catalog_recency", signal?.aborted ?? false);
+        }
+        return { outcome: "succeeded" as const };
       } catch (error) {
         return retryable(error, "unexpected", signal?.aborted ?? false);
       }
