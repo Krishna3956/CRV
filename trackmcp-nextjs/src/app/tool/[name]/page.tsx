@@ -13,6 +13,7 @@ import { extractHeadings, shouldShowToc, generateTocSchema } from "@/lib/reposit
 import { TableOfContents } from "@/components/repository/TableOfContents";
 import { metaDescription, pageMeta, serializeJsonLd } from "@/lib/seo";
 import { formatCount } from "../../../lib/format/number";
+import { writeSync as writeTrace } from "node:fs";
 
 // A tool page is generated on first request and then kept for five minutes. It
 // used to be six hours, which is how a page that already existed could still
@@ -20,6 +21,19 @@ import { formatCount } from "../../../lib/format/number";
 // row and the README keep their own longer caches, so a re-render is cheap.
 export const revalidate = 300;
 export const dynamic = "force-static";
+
+// A tool page can allocate its way past the heap ceiling and abort the process
+// before any timer-based sampler takes a reading, so this line is written
+// synchronously, straight to the descriptor, before the work starts: if a
+// render is the thing that dies, the slug is already in the log with no
+// matching completion line after it.
+function traceTool(event: string, fields: Record<string, unknown>) {
+  try {
+    writeTrace(1, JSON.stringify({ t: new Date().toISOString(), ev: event, ...fields }) + "\n");
+  } catch {
+    // Tracing must never be the reason a page fails.
+  }
+}
 
 function fmtDate(s: string) {
   try {
@@ -78,6 +92,7 @@ export async function generateMetadata({
 
 export default async function ToolPage({ params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
+  traceTool("tool-entry", { slug: name });
   const tool = await getToolByName(name);
   if (!tool) notFound();
 
@@ -90,6 +105,11 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
     getReadme(repoPathFromUrl(tool.github_url)),
     getTopTools(60),
   ]);
+  traceTool("tool-readme", {
+    slug: name,
+    chars: readme ? readme.length : 0,
+    bytes: readme ? new TextEncoder().encode(readme).length : 0,
+  });
   const related = relatedTools(tool, pool, 6);
   const toc = readme ? extractHeadings(readme) : [];
   const showToc = shouldShowToc(toc);
