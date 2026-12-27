@@ -361,7 +361,15 @@ export function normalizeTrackMCPEvent(value: unknown): EventValidationResult {
     if (event[field] !== undefined && event[field] !== null && typeof event[field] !== "boolean") return { ok: false, reason: `${field} must be a boolean`, eventId };
   }
   if (event.payload !== undefined && event.payload !== null && !isRecord(event.payload)) return { ok: false, reason: "payload must be an object", eventId };
-  if (event.catalog_kind !== undefined && event.catalog_kind !== null && !["tools", "resources", "resource_templates", "prompts"].includes(event.catalog_kind as string)) return { ok: false, reason: "catalog_kind is unsupported", eventId };
+  /* Clients on an SDK before the explicit listing map send "resources/templates"
+     for resources/templates/list: the method minus "/list", which is not a
+     catalogue kind. Rejecting it made those events vanish, so templates were
+     never recorded for anyone already in the field. Understand it instead and
+     count it, so how many old clients still call this way stays visible. */
+  const rawCatalogKind = event.catalog_kind as string | undefined;
+  const legacyCatalogKind = rawCatalogKind === "resources/templates" ? "resource_templates" as const : null;
+  const catalogKind = legacyCatalogKind ?? rawCatalogKind;
+  if (catalogKind !== undefined && catalogKind !== null && !["tools", "resources", "resource_templates", "prompts"].includes(catalogKind as string)) return { ok: false, reason: "catalog_kind is unsupported", eventId };
   if (event.catalog_item_count !== undefined && event.catalog_item_count !== null && !isNonNegativeInteger(event.catalog_item_count)) return { ok: false, reason: "catalog_item_count must be a non-negative integer", eventId };
   for (const field of ["catalog_item_name_hashes", "catalog_item_uri_hashes"] as const) {
     if (event[field] !== undefined && event[field] !== null && (!Array.isArray(event[field]) || event[field].length > 128 || event[field].some((hash) => typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)))) return { ok: false, reason: `${field} must contain at most 128 SHA-256 hashes`, eventId };
@@ -399,12 +407,14 @@ export function normalizeTrackMCPEvent(value: unknown): EventValidationResult {
   const normalized = {
     ...event,
     ...(inferredCatalogKind ? { catalog_kind: inferredCatalogKind } : {}),
+    ...(legacyCatalogKind ? { catalog_kind: legacyCatalogKind } : {}),
     ...(inferredCatalogCount !== undefined ? { catalog_item_count: inferredCatalogCount } : {}),
     ...(context ? { context, intent_source: event.intent_source || "context_parameter" } : { intent_source: "missing" }),
     ...(event.missing_capability ? { missing_capability: sanitizeIntentText(event.missing_capability) } : {}),
     ...(event.account_key ? { account_identity_version: event.account_identity_version || TRACKMCP_ACCOUNT_IDENTITY_VERSION } : {}),
     schema_version: event.schema_version || TRACKMCP_LEGACY_SCHEMA_VERSION,
   } as CanonicalTrackMCPEvent;
+  if (legacyCatalogKind) console.warn("TrackMCP catalog legacy kind mapped", JSON.stringify({ event_id: eventId, method: typeof event.mcp_method === "string" ? event.mcp_method : null, from: "resources/templates", to: legacyCatalogKind }));
   const serialized = JSON.stringify(normalized);
   if (!serialized || byteLength(serialized) > MAX_EVENT_BYTES) return { ok: false, reason: `event exceeds ${MAX_EVENT_BYTES} bytes`, eventId };
   if (normalized.payload !== undefined && byteLength(JSON.stringify(normalized.payload)) > MAX_PAYLOAD_BYTES) {
