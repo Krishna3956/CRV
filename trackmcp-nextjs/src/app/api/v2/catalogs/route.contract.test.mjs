@@ -13,3 +13,10 @@ test("versioned catalogs route exposes a bounded authenticated snapshot projecti
   assert.match(handlers, /boundedTransport/);
   assert.doesNotMatch(route, /POST|PATCH|DELETE/);
 });
+
+test("the current tool count comes from the snapshot row, not the name-based analytics list", async () => {
+  const handlers = await readFile(new URL("./handlers.ts", import.meta.url), "utf8");
+  assert.match(handlers, /newestToolsSnapshot/);
+  assert.match(handlers, /tool_count: toolCount/);
+  assert.doesNotMatch(handlers, /tool_count: tools\.length/);
+});
