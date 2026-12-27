@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Copy, Check } from "lucide-react";
 import { headingId } from "@/lib/repository/toc";
+import { blockStepLimit, collectListItems, listEntry, normalizeMarkdown } from "@/lib/repository/markdown-blocks";
 
 /* Lightweight GitHub-README renderer for the MCP directory, restyled to the
    TrackMCP palette. Ported from the original directory app: supports headings,
@@ -156,26 +157,16 @@ function emphasis(text: string, keyBase: string): ReactNode[] {
 }
 
 export function MarkdownRenderer({ content, githubUrl }: { content: string; githubUrl?: string }) {
-  let clean = content;
-  // GitHub READMEs commonly use HTML <img> tags for centered screenshots and
-  // logos. Preserve only their safe image attributes by normalizing them to
-  // the Markdown image syntax handled below before stripping other HTML.
-  clean = clean.replace(/<img\b[^>]*>/gi, (tag) => {
-    const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
-    if (!src) return "";
-    const alt = tag.match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || "";
-    return `![${alt}](${src})`;
-  });
-  // Remove wrapper tags while retaining their normalized image/text content.
-  clean = clean.replace(/<\/?div[^>]*>/gi, "");
-  clean = clean.replace(/<\/?section[^>]*>/gi, "");
-  clean = clean.replace(/<\/?a[^>]*>/gi, "");
-  clean = clean.replace(/<[^>]+>/g, "");
-  clean = clean.replace(/\n\n\n+/g, "\n\n");
+  const clean = normalizeMarkdown(content);
 
   const lines = clean.split("\n");
   const els: ReactNode[] = [];
   let i = 0;
+  // A scan step that does not advance the index would loop here until the
+  // process runs out of heap. Bound it, and render whatever is left as text
+  // rather than dropping the rest of the README.
+  const stepLimit = blockStepLimit(lines.length);
+  let steps = 0;
 
   const H: Record<number, string> = {
     1: "mt-8 mb-4 text-[26px] font-semibold text-ink",
@@ -187,6 +178,17 @@ export function MarkdownRenderer({ content, githubUrl }: { content: string; gith
   };
 
   while (i < lines.length) {
+    if (++steps > stepLimit) {
+      const rest = lines.slice(i).join("\n").trim();
+      if (rest) {
+        els.push(
+          <p key={`rest-${els.length}`} className="my-3 leading-relaxed text-body">
+            {renderInline(rest)}
+          </p>
+        );
+      }
+      break;
+    }
     const line = lines[i];
 
     // GitHub alert: "> [!TYPE]" followed by quoted lines.
@@ -347,14 +349,9 @@ export function MarkdownRenderer({ content, githubUrl }: { content: string; gith
     }
 
     // lists
-    if (line.startsWith("- ") || line.startsWith("* ") || line.match(/^\s+[-*]\s/)) {
-      const items: { text: string; level: number }[] = [];
-      while (i < lines.length) {
-        const mm = lines[i].match(/^(\s*)[-*]\s(.+)$/);
-        if (!mm) break;
-        items.push({ text: mm[2], level: mm[1].length / 2 });
-        i++;
-      }
+    if (listEntry(line)) {
+      const { items, next } = collectListItems(lines, i);
+      i = next;
       const renderList = (start: number, parentLevel: number): ReactNode[] => {
         const out: ReactNode[] = [];
         let j = start;
