@@ -1,3 +1,44 @@
+import { writeSync as __writeSync } from "node:fs";
+import __http from "node:http";
+
+/*
+ * Arrival lines for every route, written synchronously to fd 1 before any
+ * work for the request begins.
+ *
+ * The request log writes arrivals only for the API and health paths, and it
+ * writes them through process.stdout, which buffers. The allocation that kills
+ * this process can start on a page or an image route and can complete inside
+ * seconds, so a line that is written after the work starts - or that is still
+ * in a buffer when the process aborts - names nothing. writeSync reaches the
+ * OS before it returns, and this runs before anything else handles the
+ * request, so the last line before a death is the route that was in flight.
+ *
+ * Static assets are excluded so the log stays readable.
+ */
+(() => {
+  const installed = Symbol.for("trackmcp.arrivalLog.installed");
+  const server = __http.Server.prototype;
+  if (server[installed]) return;
+  server[installed] = true;
+  const original = server.emit;
+  server.emit = function emit(event, ...args) {
+    if (event === "request" && args[0]) {
+      try {
+        const rawUrl = typeof args[0].url === "string" ? args[0].url : "";
+        const q = rawUrl.indexOf("?");
+        const route = (q === -1 ? rawUrl : rawUrl.slice(0, q)).slice(0, 200) || "/";
+        const isAsset = route.startsWith("/_next/") || route === "/favicon.ico" || route === "/manifest.webmanifest" || route === "/robots.txt";
+        if (!isAsset) {
+          __writeSync(1, JSON.stringify({ t: new Date().toISOString(), ev: "arrival", p: route }) + "\n");
+        }
+      } catch {
+        /* logging must never break a request */
+      }
+    }
+    return original.call(this, event, ...args);
+  };
+})();
+
 /**
  * One line per HTTP request, written to stdout, for the crash at the heap
  * ceiling.
