@@ -28,6 +28,13 @@ export type TrackMCPCorrelationMode = "none" | "external" | "issued";
 export type TrackMCPCorrelationHandleSource = "external" | "issued" | "missing";
 export type TrackMCPIntentSource = "context_parameter" | "external_callback" | "fallback" | "missing";
 export type TrackMCPCatalogKind = "tools" | "resources" | "resource_templates" | "prompts";
+/** Every catalogue listing method names one kind, and the name is not always the method minus "/list". */
+export const CATALOG_KIND_BY_LIST_METHOD: Record<string, TrackMCPCatalogKind> = {
+  "tools/list": "tools",
+  "resources/list": "resources",
+  "resources/templates/list": "resource_templates",
+  "prompts/list": "prompts",
+};
 export type TrackMCPProtocolSignal = "progress" | "cancelled" | "catalog_changed" | "resource_changed" | "prompt_changed" | "subscription_started" | "subscription_stopped";
 export type TrackMCPProtocolDirection = "server_to_client" | "client_to_server";
 const TRACKMCP_PROTOCOL_SIGNALS = new Set<TrackMCPProtocolSignal>(["progress", "cancelled", "catalog_changed", "resource_changed", "prompt_changed", "subscription_started", "subscription_stopped"]);
@@ -1166,7 +1173,13 @@ function wrapTransport(transport: object, client: TrackMCPClient): object {
               const serverInfo = result?.serverInfo && typeof result.serverInfo === "object" && !Array.isArray(result.serverInfo) ? result.serverInfo as Record<string, unknown> : undefined;
               client.capture({ event_type: "session", direction: "server_to_client", transport: observedTransport, mcp_method: call.method, request_id: String(id), protocol_version: typeof result?.protocolVersion === "string" ? result.protocolVersion : undefined, client_name: clientName, client_version: clientVersion, session_id: sessionId, session_id_source: activeSessionIdSource, started_at: new Date(call.started).toISOString(), duration_ms: Date.now() - call.started, success: !failed, is_error: failed, error_class: message.error ? "protocol_error" : undefined, error_code: typeof protocolError?.code === "number" ? protocolError.code : undefined, payload: { name: "session_initialized", ...(protocolCapabilities(result).length ? { capability_names: protocolCapabilities(result) } : {}), ...(typeof serverInfo?.name === "string" ? { server_name: serverInfo.name.slice(0, DEFAULT_MAX_STRING_LENGTH) } : {}), ...(typeof serverInfo?.version === "string" ? { server_version: serverInfo.version.slice(0, DEFAULT_MAX_STRING_LENGTH) } : {}) } });
             } else if (["tools/list", "resources/list", "resources/templates/list", "prompts/list"].includes(call.method || "") && !failed) {
-              const catalogType = call.method?.replace("/list", "") as TrackMCPCatalogKind;
+              /* "resources/templates/list" is not "resources" plus a suffix: the
+                 kind it names is resource_templates, and stripping "/list" left
+                 the string "resources/templates", which is not a catalogue kind
+                 at all - so the event was rejected in validation and resource
+                 templates were never recorded by any client. Name each listing
+                 explicitly rather than deriving the kind from the method. */
+              const catalogType = CATALOG_KIND_BY_LIST_METHOD[call.method as string];
               client.recordCatalog(result);
               client.capture({ event_type: "catalog", direction: "server_to_client", transport: observedTransport, mcp_method: call.method, request_id: String(id), client_name: clientName, client_version: clientVersion, session_id: sessionId, session_id_source: activeSessionIdSource, started_at: new Date(call.started).toISOString(), duration_ms: Date.now() - call.started, success: true, is_error: false, ...catalogObservation(catalogType, result), payload: { name: `${catalogType}_discovered` } });
             } else if (call.entity && !failed) {
