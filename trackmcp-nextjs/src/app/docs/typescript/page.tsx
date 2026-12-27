@@ -220,6 +220,12 @@ redactEvent: (event) => event // return null to drop this event
           events are still queued, they are written to a spool file and sent by the next
           run that uses the same key.
         </Para>
+        <Para>
+          That is a real limitation, so it is written here rather than discovered: delivery
+          happens during the run, which means a process that ends abruptly can still leave
+          its last batch in the spool. Call <Inline>flush()</Inline> before a deliberate
+          exit when the last few events have to land.
+        </Para>
       </DocSection>
 
       <DocSection id="account-identity" title="Optional account identity">
