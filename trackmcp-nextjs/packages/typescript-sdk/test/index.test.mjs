@@ -477,3 +477,13 @@ test("hashes task handles and records explicit task state for lifecycle methods"
   assert.equal(response.payload.task_status, "working");
   assert.equal(JSON.stringify(events).includes("private-task-handle"), false);
 });
+
+test("names resource_templates as its own catalogue kind", async () => {
+  const { CATALOG_KIND_BY_LIST_METHOD } = await import("../dist/index.js");
+  assert.equal(CATALOG_KIND_BY_LIST_METHOD["tools/list"], "tools");
+  assert.equal(CATALOG_KIND_BY_LIST_METHOD["resources/list"], "resources");
+  assert.equal(CATALOG_KIND_BY_LIST_METHOD["resources/templates/list"], "resource_templates");
+  assert.equal(CATALOG_KIND_BY_LIST_METHOD["prompts/list"], "prompts");
+  /* The derivation this replaced: "resources/templates/list".replace("/list", "") */
+  assert.notEqual("resources/templates/list".replace("/list", ""), "resource_templates");
+});
