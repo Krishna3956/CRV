@@ -366,8 +366,9 @@ export function normalizeTrackMCPEvent(value: unknown): EventValidationResult {
      catalogue kind. Rejecting it made those events vanish, so templates were
      never recorded for anyone already in the field. Understand it instead and
      count it, so how many old clients still call this way stays visible. */
-  const legacyCatalogKind = event.catalog_kind === "resources/templates" ? "resource_templates" : null;
-  const catalogKind = legacyCatalogKind ?? event.catalog_kind;
+  const rawCatalogKind = event.catalog_kind as string | undefined;
+  const legacyCatalogKind = rawCatalogKind === "resources/templates" ? "resource_templates" as const : null;
+  const catalogKind = legacyCatalogKind ?? rawCatalogKind;
   if (catalogKind !== undefined && catalogKind !== null && !["tools", "resources", "resource_templates", "prompts"].includes(catalogKind as string)) return { ok: false, reason: "catalog_kind is unsupported", eventId };
   if (event.catalog_item_count !== undefined && event.catalog_item_count !== null && !isNonNegativeInteger(event.catalog_item_count)) return { ok: false, reason: "catalog_item_count must be a non-negative integer", eventId };
   for (const field of ["catalog_item_name_hashes", "catalog_item_uri_hashes"] as const) {
