@@ -125,6 +125,15 @@ function currentHeapMb(): number {
   return Math.round(getHeapStatistics().used_heap_size / (1024 * 1024));
 }
 
+/* One line per phase, not one per handler. A handler that allocates its way
+   into a fatal abort never returns, so its "end" line never prints - and the
+   missing end, next to a begin that names the handler and its starting heap, is
+   the evidence. The batch lines bracket a whole tick, so a death can be read
+   against the size of the drain it was part of. */
+function logHeapPhase(scope: "refresh handler" | "refresh batch", fields: Record<string, unknown>): void {
+  console.warn(`TrackMCP ${scope} heap`, JSON.stringify(fields));
+}
+
 function recordRetryableLabel(counts: Record<string, number>, label: string | null): void {
   if (!label || !/^[a-zA-Z0-9_.-]{1,80}$/.test(label)) return;
   if (!Object.prototype.hasOwnProperty.call(counts, label) && Object.keys(counts).length >= MAX_RETRYABLE_ERROR_CODES) return;
@@ -162,6 +171,13 @@ export async function runRefreshJobOnce(options: RefreshWorkerOptions): Promise<
        handler would be invisible. */
     const heapBefore = currentHeapMb();
     let loggedOutcome = "threw";
+    logHeapPhase("refresh handler", {
+      phase: "begin",
+      kind: claimed.kind,
+      workspace_id: claimed.workspace_id,
+      attempt_count: claimed.attempt_count,
+      heap_mb: heapBefore,
+    });
     try {
       result = resultFromHandler(await handler({ job: claimed, now, signal: options.signal }));
       loggedOutcome = result.outcome;
@@ -170,17 +186,15 @@ export async function runRefreshJobOnce(options: RefreshWorkerOptions): Promise<
       result = { outcome: "retryable", error_code: safe.code, detail: safe.detail };
     } finally {
       const heapAfter = currentHeapMb();
-      console.warn(
-        "TrackMCP refresh handler heap",
-        JSON.stringify({
-          kind: claimed.kind,
-          workspace_id: claimed.workspace_id,
-          outcome: loggedOutcome,
-          heap_before_mb: heapBefore,
-          heap_after_mb: heapAfter,
-          delta_mb: heapAfter - heapBefore,
-        }),
-      );
+      logHeapPhase("refresh handler", {
+        phase: "end",
+        kind: claimed.kind,
+        workspace_id: claimed.workspace_id,
+        outcome: loggedOutcome,
+        heap_before_mb: heapBefore,
+        heap_after_mb: heapAfter,
+        delta_mb: heapAfter - heapBefore,
+      });
     }
   }
 
@@ -210,6 +224,13 @@ export async function runRefreshJobBatch(
     return { processed: 0, succeeded: 0, retryable: 0, failed: 0, idle: false, aborted: false, errors: ["invalid_worker"], max_queue_lag_ms: 0, max_attempt_count: 0, retryable_error_codes: {}, retryable_error_kinds: {}, observed_at: observedAt.toISOString() };
   }
   const summary: RefreshBatchResult = { processed: 0, succeeded: 0, retryable: 0, failed: 0, idle: false, aborted: false, errors: [], max_queue_lag_ms: 0, max_attempt_count: 0, retryable_error_codes: {}, retryable_error_kinds: {}, observed_at: observedAt.toISOString() };
+  const batchHeapBefore = currentHeapMb();
+  logHeapPhase("refresh batch", {
+    phase: "begin",
+    max_jobs: maxJobs,
+    max_duration_ms: maxDurationMs,
+    heap_mb: batchHeapBefore,
+  });
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
   if (batch.signal?.aborted) controller.abort();
@@ -249,6 +270,19 @@ export async function runRefreshJobBatch(
   } finally {
     clearTimeout(deadline);
     batch.signal?.removeEventListener("abort", abortFromCaller);
+    const batchHeapAfter = currentHeapMb();
+    logHeapPhase("refresh batch", {
+      phase: "end",
+      processed: summary.processed,
+      succeeded: summary.succeeded,
+      retryable: summary.retryable,
+      failed: summary.failed,
+      aborted: summary.aborted,
+      max_queue_lag_ms: summary.max_queue_lag_ms,
+      heap_before_mb: batchHeapBefore,
+      heap_after_mb: batchHeapAfter,
+      delta_mb: batchHeapAfter - batchHeapBefore,
+    });
   }
   return summary;
 }
