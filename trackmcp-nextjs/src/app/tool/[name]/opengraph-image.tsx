@@ -27,7 +27,8 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
 
   /* One render at a time per slot: a cold cache plus a crawler is what drove the
      heap to the ceiling, so the burst is bounded here rather than trusted. */
-  const rendered = await withOgRenderSlot(async () => new ImageResponse(
+  const bytes = await withOgRenderSlot(async () => {
+    const image = new ImageResponse(
     (
       <div
         style={{
@@ -94,11 +95,16 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
       </div>
     ),
     { ...size }
-  )).catch((error: unknown) => {
+    );
+    /* ImageResponse renders lazily: the PNG is produced when the body is read,
+       not when the object is constructed. The slot has to cover the read, or it
+       bounds nothing but a wrapper. */
+    return image.arrayBuffer();
+  }).catch((error: unknown) => {
     if (error instanceof OgRenderQueueFullError) return null;
     throw error;
   });
-  if (!rendered) {
+  if (!bytes) {
     /* Fail fast rather than park the connection: a crawler retries a 503, and a
        visitor who lands on a queued slug gets the browser's own retry instead
        of a request held open for half a minute. */
@@ -107,7 +113,6 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
       headers: { "retry-after": "2", "cache-control": "no-store" },
     });
   }
-  const bytes = await rendered.arrayBuffer();
   /* Only a real tool's image is kept. A slug that is not listed yet would
      otherwise store the fallback picture under a key that is never re-rendered
      once the listing exists. */
