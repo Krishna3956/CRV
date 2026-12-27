@@ -372,15 +372,26 @@ export function normalizeTrackMCPEvent(value: unknown): EventValidationResult {
   // never inspect or infer names, URIs, payloads, or business meaning. Read
   // methods are included so privacy-safe entity projections are not lost when
   // an older SDK omitted the optional catalog_kind field.
+  /* A list method only names a catalogue kind when the event is a catalogue
+     event. Stamping a kind onto a protocol event for the same method produced an
+     observation with a kind and no count, and the snapshot builder keeps the
+     newest observation per kind - so an empty one could outrank the listing it
+     sat next to, on a timestamp tie it won by arriving first. Reads keep their
+     inference on any event type: entity projections depend on it. */
+  const method = event.mcp_method as string | undefined;
   const inferredCatalogKind = !event.catalog_kind
-    ? ({
-      "tools/list": "tools",
-      "resources/list": "resources",
-      "resources/templates/list": "resource_templates",
-      "prompts/list": "prompts",
-      "resources/read": "resources",
-      "prompts/get": "prompts",
-    } as const)[event.mcp_method as "tools/list" | "resources/list" | "resources/templates/list" | "prompts/list" | "resources/read" | "prompts/get"]
+    ? (event.event_type === "catalog"
+      ? ({
+        "tools/list": "tools",
+        "resources/list": "resources",
+        "resources/templates/list": "resource_templates",
+        "prompts/list": "prompts",
+      } as const)[method as "tools/list" | "resources/list" | "resources/templates/list" | "prompts/list"]
+      : undefined)
+      ?? ({
+        "resources/read": "resources",
+        "prompts/get": "prompts",
+      } as const)[method as "resources/read" | "prompts/get"]
     : undefined;
   const inferredCatalogCount = event.event_type === "catalog" && event.catalog_item_count === undefined
     ? Math.max(Array.isArray(event.catalog_item_name_hashes) ? event.catalog_item_name_hashes.length : 0, Array.isArray(event.catalog_item_uri_hashes) ? event.catalog_item_uri_hashes.length : 0)
