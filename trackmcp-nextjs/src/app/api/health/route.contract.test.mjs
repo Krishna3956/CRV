@@ -12,7 +12,7 @@ test("health exposes only bounded non-secret runtime identity", async () => {
     const body = await response.json();
     assert.equal(body.status, "ok");
     assert.equal(body.release_sha, "a".repeat(40));
-    for (const key of ["rss_mb", "heap_used_mb", "heap_total_mb", "heap_limit_mb"]) {
+    for (const key of ["rss_mb", "heap_used_mb", "heap_used_v8_mb", "heap_total_mb", "heap_limit_mb"]) {
       assert.ok(Number.isInteger(body.memory[key]), `${key} must be an integer`);
       assert.ok(body.memory[key] >= 0, `${key} must not be negative`);
     }

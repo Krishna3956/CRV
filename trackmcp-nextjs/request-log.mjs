@@ -65,7 +65,10 @@ function routeOf(url) {
 }
 
 const PROFILER_SAMPLE_INTERVAL_BYTES = 32768;
-const PROFILER_TRIGGER_RATIO = 0.6;
+/* Half the ceiling, not three fifths. The heap is measured in V8's own numbers
+   below, and those run far above what the process reports for itself, so the
+   trigger fires earlier than the ratio alone suggests. */
+const PROFILER_TRIGGER_RATIO = 0.5;
 const PROFILER_TOP_SITES = 20;
 const PROFILER_CHECK_INTERVAL_MS = 5_000;
 
@@ -151,11 +154,22 @@ async function armProfiler() {
     const timer = setInterval(() => {
       if (reported) return;
       try {
-        const used = process.memoryUsage().heapUsed;
+        /* Measured the way the ceiling is measured. process.memoryUsage().heapUsed
+           reported 142 MB for a process whose own fatal-error report said
+           2,043 MB, so a trigger built on it never fired and the allocator was
+           never named. V8's used_heap_size is the number that grows into
+           heap_size_limit. Both are logged, so a future disagreement between
+           them is visible rather than silent. */
+        const used = v8.getHeapStatistics().used_heap_size;
         const currentLimit = v8.getHeapStatistics().heap_size_limit;
         if (!currentLimit || used < currentLimit * PROFILER_TRIGGER_RATIO) return;
         reported = true;
-        publishProfilerState({ armed: false, reason: "captured", heap_used_mb: Math.round(used / (1024 * 1024)) });
+        publishProfilerState({
+          armed: false,
+          reason: "captured",
+          heap_used_mb: megabytes(process.memoryUsage().heapUsed),
+          v8_used_heap_mb: Math.round(used / (1024 * 1024)),
+        });
         session.post("HeapProfiler.stopSampling", (error, result) => {
           if (error) {
             console.warn("TrackMCP heap profile failed", JSON.stringify({ message: error.message }));
@@ -165,8 +179,10 @@ async function armProfiler() {
           console.warn(
             "TrackMCP heap profile at trigger",
             JSON.stringify({
-              heap_used_mb: Math.round(used / (1024 * 1024)),
+              heap_used_mb: megabytes(process.memoryUsage().heapUsed),
+              v8_used_heap_mb: Math.round(used / (1024 * 1024)),
               heap_limit_mb: Math.round(currentLimit / (1024 * 1024)),
+              trigger_ratio: PROFILER_TRIGGER_RATIO,
               sites,
             }),
           );

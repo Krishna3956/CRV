@@ -10,6 +10,12 @@ name: Dump app logs
 # a hang, and the lines that instance wrote just before it say what it was doing.
 #
 # Scheduled so the record exists across a restart; run by hand for a window.
+#
+# Nothing raw leaves the runner. A V8 crash report inside the log carries the
+# container's environment variables, so the capture is written to one file that
+# is never uploaded or printed, and only a filtered copy is uploaded and tailed.
+# An artifact on a public repository is fetchable by anyone with the run id, so
+# the artifact is the wider hole of the two.
 
 on:
   workflow_dispatch:
@@ -57,7 +63,11 @@ jobs:
       - name: Dump
         run: |
           set -uo pipefail
-          out="dump-$(date -u +%Y%m%dT%H%M%SZ).log"
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          # raw-* is the capture and stays on the runner: never uploaded, never
+          # printed. Only dump-*-filtered.log leaves this machine.
+          raw="raw-$stamp.log"
+          out="dump-$stamp-filtered.log"
           echo "artifact=$out" >> "$GITHUB_ENV"
           {
             minutes="${{ inputs.minutes }}"
@@ -70,7 +80,10 @@ jobs:
             services=$(aws apprunner list-services --region ap-south-1 \
               --query 'ServiceSummaryList[].[ServiceName,ServiceArn,Status]' --output text 2>&1 || true)
             echo "$services"
-            arn=$(printf '%s\n' "$services" | awk 'tolower($1) ~ /trackmcp/ {print $2; exit}')
+            # Exactly trackmcp-web. A substring match took the first service
+            # whose name contained "trackmcp", which is trackmcp-customer-mcp-uat,
+            # so every platform fact collected described the wrong service.
+            arn=$(printf '%s\n' "$services" | awk 'tolower($1) == "trackmcp-web" {print $2; exit}')
             echo "service_arn=$arn"
             if [ -n "${arn:-}" ]; then
               aws apprunner describe-service --service-arn "$arn" --region ap-south-1 --output json 2>&1 \
@@ -78,7 +91,7 @@ jobs:
               aws apprunner list-operations --service-arn "$arn" --region ap-south-1 --max-results 40 --output json 2>&1 \
                 || echo "(list-operations denied or failed)"
             else
-              echo "(no apprunner service matched trackmcp; list-services may be denied)"
+              echo "(no apprunner service named trackmcp-web; list-services may be denied)"
             fi
             echo "--- log lines ---"
             groups=$(aws logs describe-log-groups --log-group-name-prefix /aws/apprunner \
@@ -103,13 +116,35 @@ jobs:
                 s=$e
               done
             done
-          } > "$out" 2>&1
+          } > "$raw" 2>&1
+          echo "captured_lines=$(wc -l < "$raw") captured_bytes=$(wc -c < "$raw")"
+          # The crash report carries the container's environment. Drop its fields,
+          # its stack banner, and any environment-style entry - an all-caps key
+          # with a string value, which the request log itself never writes - so
+          # the filtered file cannot carry a credential whatever the report looks
+          # like on the wire.
+          #
+          # The field names are matched without their quotes on purpose: every
+          # event in this file is a JSON string produced by jq, so a report field
+          # arrives as \"environmentVariables\", not "environmentVariables", and
+          # a quoted pattern matches nothing at all.
+          sed -e '/reportVersion/d' \
+              -e '/environmentVariables/d' \
+              -e '/JS stacktrace ---/d' \
+              -e '/FATAL ERROR:/d' \
+              -e '/"[A-Z][A-Z0-9_]\{3,\}":/d' \
+              -e '/\\"[A-Z][A-Z0-9_]\{3,\}\\":/d' \
+              "$raw" > "$out"
           echo "lines=$(wc -l < "$out") bytes=$(wc -c < "$out")"
           tail -c 120000 "$out"
 
+      # The filtered file only. The glob it replaced (dump-*.log) was the only
+      # thing standing between the raw capture and a public artifact, and a name
+      # is not a guarantee.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: app-logs
-          path: dump-*.log
+          path: ${{ env.artifact }}
+          if-no-files-found: warn
           retention-days: 3

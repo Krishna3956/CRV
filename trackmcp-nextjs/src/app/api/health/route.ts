@@ -106,6 +106,13 @@ export function GET() {
       memory: {
         rss_mb: megabytes(usage.rss),
         heap_used_mb: megabytes(usage.heapUsed),
+        /* The same heap as V8 measures it. heap_used_mb above is what the
+           process reports for itself, and the two have disagreed by a factor
+           of twenty on a dying instance - 142 MB against 2,043 MB - which is
+           why the profiler trigger never fired. Both are reported so the next
+           disagreement shows up in the first minute rather than in a night of
+           silence. */
+        heap_used_v8_mb: megabytes(getHeapStatistics().used_heap_size),
         heap_total_mb: megabytes(usage.heapTotal),
         heap_limit_mb: megabytes(getHeapStatistics().heap_size_limit),
         external_mb: megabytes(usage.external),
