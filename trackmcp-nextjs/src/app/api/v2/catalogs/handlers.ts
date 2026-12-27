@@ -94,6 +94,14 @@ export function createCatalogsHandler(analytics = createAnalyticsHandler()) {
       })() : null,
       previous_snapshot_status: version.previous_snapshot_status === "available" || version.previous_snapshot_status === "not_in_window" || version.previous_snapshot_status === "unavailable" || version.previous_snapshot_status === "not_requested" ? version.previous_snapshot_status : "unavailable",
     }));
+    /* The current row's tool count used to come from the analytics projection's
+       catalog_tools list, which is name-based. Snapshots store hashes, never
+       names, so that list is empty by construction and the summary reported zero
+       tools for a workspace whose tools snapshot row said two. Read the newest
+       tools snapshot row instead, and fall back to the projection only when no
+       snapshot row exists yet. */
+    const newestToolsSnapshot = historical.find((version) => version.catalog_kind === "tools" && typeof version.item_count === "number");
+    const toolCount = newestToolsSnapshot ? newestToolsSnapshot.item_count as number : tools.length;
     const notificationCorrelations = Array.isArray(body.catalog_snapshot_summary?.notification_correlations)
       ? body.catalog_snapshot_summary.notification_correlations.flatMap((value) => {
         if (!value || typeof value !== "object" || Array.isArray(value)) return [];
@@ -113,7 +121,7 @@ export function createCatalogsHandler(analytics = createAnalyticsHandler()) {
         version: null,
         observed_at: observedAt,
         protocol_versions: Array.isArray(body.protocol_versions) ? body.protocol_versions.slice(0, 100) : [],
-        tool_count: tools.length,
+        tool_count: toolCount,
         tools,
       }, ...historical],
       snapshot_source: historical.length ? "worker_snapshot_rows_plus_bounded_analytics" : "bounded_analytics_projection",
