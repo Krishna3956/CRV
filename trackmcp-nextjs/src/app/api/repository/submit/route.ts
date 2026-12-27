@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
-import { notifyBrevoOwnerSubmission, syncBrevoRepositorySubmission } from "@/lib/brevo";
+import {
+  describeSubmissionSource,
+  notifyBrevoOwnerSubmission,
+  syncBrevoRepositorySubmission,
+} from "@/lib/brevo";
 import { getSupabaseAdmin } from "@/lib/repository/supabase";
 import { formatMcpName, toolSlug } from "@/lib/repository/types";
 import { SITE_URL } from "@/lib/seo";
@@ -149,6 +153,14 @@ export async function POST(req: Request) {
     githubUrl: url,
     mcpName: formatMcpName(repoData.name),
     trackmcpUrl,
+    submitterEmail: email || null,
+    discoverySource: describeSubmissionSource({
+      selfReportedSource: attribution.self_reported_source,
+      selfReportedDetail: attribution.self_reported_detail,
+      utmSource: attribution.utm_source,
+      referrerHostname: attribution.referrer_hostname,
+    }),
+    submittedAt: attribution.submitted_at,
   });
 
   if (email) {

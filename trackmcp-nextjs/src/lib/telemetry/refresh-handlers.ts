@@ -259,7 +259,7 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
     async catalog_recompute({ job, signal }) {
       if (signal?.aborted) return { outcome: "deferred", detail: "worker deadline deferred this job" };
       try {
-        const query = applyJobWindow(admin.from("trackmcp_events").select("server_id,environment_id,service,environment,session_id,transport,protocol_version,catalog_kind,catalog_item_count,catalog_item_name_hashes,catalog_item_uri_hashes,started_at").eq("workspace_id", job.workspace_id), job, "started_at");
+        const query = applyJobWindow(admin.from("trackmcp_events").select("server_id,environment_id,service,environment,session_id,transport,protocol_version,event_type,catalog_kind,catalog_item_count,catalog_item_name_hashes,catalog_item_uri_hashes,started_at").eq("workspace_id", job.workspace_id), job, "started_at");
         const result = await query.order("started_at", { ascending: false }).limit(MAX_ROWS);
         if (result.error) return retryable(result.error, "observations_query", signal?.aborted ?? false);
         const observations = (result.data || []) as CatalogObservationRow[];
@@ -293,7 +293,14 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
         /* Point the snapshot at the environment row that exists, not at the
            label derived from its name. With no environment name there is no row
            to reference, and the column is nullable on purpose. */
-        const ownedObservations = derived.filter((entry) => registry.owned.has(entry.serverId)).map((entry) => ({
+        /* A read is not a catalogue listing. validation.ts stamps a catalog kind
+           onto resources/read and prompts/get so entity projections keep their
+           reads, but those events carry no item count, and the newest
+           observation per kind wins - so a read that followed a listing replaced
+           it and the snapshot said zero items. Build snapshots from list
+           observations only and leave reads to catalog_entity_recompute. */
+        const isListing = (observation: CatalogObservationRow) => observation.event_type === "catalog" || typeof observation.catalog_item_count === "number";
+        const ownedObservations = derived.filter((entry) => registry.owned.has(entry.serverId) && isListing(entry.observation)).map((entry) => ({
           ...entry.observation,
           environment_id: (entry.environmentName ? registered.ids.get(`${entry.serverId}:${entry.environmentName}`) : undefined) ?? null,
         }));

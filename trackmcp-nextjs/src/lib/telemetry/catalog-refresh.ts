@@ -6,6 +6,7 @@ export const CATALOG_TRANSPORTS = ["stdio", "streamable_http", "sse", "custom", 
 export type CatalogTransport = typeof CATALOG_TRANSPORTS[number];
 
 export type CatalogObservationRow = {
+  event_type?: unknown;
   server_id?: unknown;
   environment_id?: unknown;
   service?: unknown;

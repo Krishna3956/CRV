@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { notifyBrevoOwnerSubmission, syncBrevoRepositorySubmission } from "./brevo.ts";
+import {
+  describeSubmissionSource,
+  formatIstTimestamp,
+  notifyBrevoOwnerSubmission,
+  syncBrevoRepositorySubmission,
+} from "./brevo.ts";
 
 const submission = {
   email: "owner@example.com",
@@ -102,4 +107,71 @@ test("owner notification reports a rejected post as a failure", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ success: false }), { status: 200 });
 
   assert.deepEqual(await notifyBrevoOwnerSubmission(notification), { ok: false });
+});
+
+test("owner notification carries the submitter details in the body", async () => {
+  process.env.BREVO_OWNER_NOTIFY_FORM_URL = "https://example.test/owner-notify";
+  const request = {};
+  globalThis.fetch = async (input, init) => {
+    request.input = String(input);
+    request.init = init;
+    return new Response(JSON.stringify({ success: true }), { status: 200 });
+  };
+
+  const result = await notifyBrevoOwnerSubmission({
+    ...notification,
+    submitterEmail: "qq331607639@gmail.com",
+    discoverySource: "github",
+    submittedAt: "2026-12-27T11:53:53.936Z",
+  });
+
+  assert.deepEqual(result, { ok: true });
+  const body = new URLSearchParams(request.init.body);
+  assert.equal(body.get("SUBMITTER_EMAIL"), "qq331607639@gmail.com");
+  assert.equal(body.get("SUBMISSION_SOURCE"), "github");
+  // 11:53:53Z is 5:23 PM in IST, and the template adds the single IST label.
+  assert.equal(body.get("SUBMITTED_AT"), "27 Dec 2026, 5:23 PM");
+});
+
+test("owner notification says plainly when a detail is missing", async () => {
+  process.env.BREVO_OWNER_NOTIFY_FORM_URL = "https://example.test/owner-notify";
+  const request = {};
+  globalThis.fetch = async (input, init) => {
+    request.input = String(input);
+    request.init = init;
+    return new Response(JSON.stringify({ success: true }), { status: 200 });
+  };
+
+  await notifyBrevoOwnerSubmission({
+    ...notification,
+    submitterEmail: null,
+    discoverySource: describeSubmissionSource({ selfReportedSource: null }),
+  });
+
+  const body = new URLSearchParams(request.init.body);
+  assert.equal(body.get("SUBMITTER_EMAIL"), "not provided");
+  assert.equal(body.get("SUBMISSION_SOURCE"), "not recorded");
+});
+
+test("a source fallback is never reported as a real source", () => {
+  assert.equal(describeSubmissionSource({ selfReportedSource: null }), "not recorded");
+  assert.equal(describeSubmissionSource({ selfReportedSource: "  " }), "not recorded");
+  assert.equal(describeSubmissionSource({ selfReportedSource: "github" }), "github");
+  assert.equal(
+    describeSubmissionSource({ selfReportedSource: "community", selfReportedDetail: "r/mcp" }),
+    "community (r/mcp)",
+  );
+  assert.equal(describeSubmissionSource({ utmSource: "hn" }), "campaign: hn");
+  assert.equal(describeSubmissionSource({ referrerHostname: "google.com" }), "google.com");
+  // self-reported evidence wins over automatic evidence
+  assert.equal(
+    describeSubmissionSource({ selfReportedSource: "chatgpt", utmSource: "hn" }),
+    "chatgpt",
+  );
+});
+
+test("timestamps render in IST with one readable label", () => {
+  assert.equal(formatIstTimestamp("2026-12-27T11:53:53.936Z"), "27 Dec 2026, 5:23 PM");
+  assert.equal(formatIstTimestamp("2026-12-27T18:35:00.000Z"), "28 Dec 2026, 12:05 AM");
+  assert.equal(formatIstTimestamp("not a date"), "");
 });

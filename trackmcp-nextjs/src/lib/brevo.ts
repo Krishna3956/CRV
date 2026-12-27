@@ -2,7 +2,65 @@ type BrevoOwnerNotification = {
   githubUrl: string;
   mcpName: string;
   trackmcpUrl: string;
+  submitterEmail?: string | null;
+  discoverySource?: string | null;
+  submittedAt?: string | null;
 };
+
+/*
+ * The owner notification is the only place the submitter's details reach the
+ * inbox, and its Reply-To still points at the owner, so the body has to carry
+ * them. Every value here is either real or plainly absent: a fallback such as
+ * "direct_unknown" is never printed as if it were something the submitter
+ * said.
+ */
+export function describeSubmissionSource({
+  selfReportedSource,
+  selfReportedDetail,
+  utmSource,
+  referrerHostname,
+}: {
+  selfReportedSource?: string | null;
+  selfReportedDetail?: string | null;
+  utmSource?: string | null;
+  referrerHostname?: string | null;
+}): string {
+  const self = selfReportedSource?.trim();
+  if (self) {
+    const detail = selfReportedDetail?.trim();
+    return detail ? `${self} (${detail})` : self;
+  }
+  const campaign = utmSource?.trim();
+  if (campaign) return `campaign: ${campaign}`;
+  const referrer = referrerHostname?.trim();
+  if (referrer) return referrer;
+  return "not recorded";
+}
+
+/*
+ * "27 Dec 2026, 2:53 PM" in IST. The template supplies the single IST label,
+ * so the value carries no timezone of its own.
+ */
+export function formatIstTimestamp(iso: string | null | undefined): string {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })
+    .format(date)
+    .replace(/^0/, "")
+    .toUpperCase();
+  return `${day}, ${time}`;
+}
 
 type BrevoRepositorySubmission = {
   email: string;
@@ -80,6 +138,9 @@ export async function notifyBrevoOwnerSubmission({
   githubUrl,
   mcpName,
   trackmcpUrl,
+  submitterEmail,
+  discoverySource,
+  submittedAt,
 }: BrevoOwnerNotification): Promise<{ ok: boolean }> {
   const endpoint = process.env.BREVO_OWNER_NOTIFY_FORM_URL || DEFAULT_BREVO_OWNER_NOTIFY_FORM_URL;
 
@@ -89,6 +150,9 @@ export async function notifyBrevoOwnerSubmission({
       GITHUB_REPO_URL: githubUrl,
       MCP_NAME: mcpName,
       TRACKMCP_URL: trackmcpUrl,
+      SUBMITTER_EMAIL: submitterEmail?.trim() || "not provided",
+      SUBMISSION_SOURCE: discoverySource?.trim() || "not recorded",
+      SUBMITTED_AT: formatIstTimestamp(submittedAt),
       email_address_check: "",
       locale: "en",
       html_type: "simple",
