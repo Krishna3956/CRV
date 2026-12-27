@@ -168,7 +168,7 @@ export default withTrackMCP(server, {
   environment: "production",     // production | staging | ...
   server_id: "3f1c9b7e-5d2a-4a61-9c04-7b8e1d2f6a55", // optional stable server id (UUID)
   server_version: "2026.10.26",  // bounded release metadata (optional)
-    sdk_version: "0.1.29",          // reviewed release metadata (optional)
+    sdk_version: "0.1.30",          // reviewed release metadata (optional)
   deployment_id: "deploy-42",     // bounded release metadata (optional)
   sampleRate: 1.0,               // 0-1, fraction of calls captured
   payloadMode: "redacted",      // metadata | redacted | full (all are bounded)
@@ -219,6 +219,12 @@ redactEvent: (event) => event // return null to drop this event
           <Inline>flush()</Inline> before a deliberate exit. If the process ends while
           events are still queued, they are written to a spool file and sent by the next
           run that uses the same key.
+        </Para>
+        <Para>
+          That is a real limitation, so it is written here rather than discovered: delivery
+          happens during the run, which means a process that ends abruptly can still leave
+          its last batch in the spool. Call <Inline>flush()</Inline> before a deliberate
+          exit when the last few events have to land.
         </Para>
       </DocSection>
 
