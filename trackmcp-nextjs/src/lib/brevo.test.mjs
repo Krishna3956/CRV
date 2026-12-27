@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { syncBrevoRepositorySubmission } from "./brevo.ts";
+import { notifyBrevoOwnerSubmission, syncBrevoRepositorySubmission } from "./brevo.ts";
 
 const submission = {
   email: "owner@example.com",
@@ -9,13 +9,22 @@ const submission = {
   trackmcpUrl: "https://trackmcp.com/tool/example--demo-mcp",
 };
 
+const notification = {
+  githubUrl: "https://github.com/example/demo-mcp",
+  mcpName: "Demo MCP",
+  trackmcpUrl: "https://trackmcp.com/tool/example--demo-mcp",
+};
+
 const originalFetch = globalThis.fetch;
 const originalEndpoint = process.env.BREVO_SUBMIT_FORM_URL;
+const originalNotifyEndpoint = process.env.BREVO_OWNER_NOTIFY_FORM_URL;
 
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalEndpoint === undefined) delete process.env.BREVO_SUBMIT_FORM_URL;
   else process.env.BREVO_SUBMIT_FORM_URL = originalEndpoint;
+  if (originalNotifyEndpoint === undefined) delete process.env.BREVO_OWNER_NOTIFY_FORM_URL;
+  else process.env.BREVO_OWNER_NOTIFY_FORM_URL = originalNotifyEndpoint;
 });
 
 test("Brevo sync uses the built-in hosted-form endpoint by default", async () => {
@@ -56,4 +65,41 @@ test("Brevo failure is best-effort and returns without throwing after persistenc
   await assert.doesNotReject(async () => {
     assert.deepEqual(await syncBrevoRepositorySubmission(submission), { configured: true, ok: false });
   });
+});
+
+test("owner notification posts the submission to the dedicated relay with browser headers", async () => {
+  delete process.env.BREVO_OWNER_NOTIFY_FORM_URL;
+  let request;
+  globalThis.fetch = async (input, init) => {
+    request = { input: String(input), init };
+    return new Response(JSON.stringify({ success: true }), { status: 200 });
+  };
+
+  assert.deepEqual(await notifyBrevoOwnerSubmission(notification), { ok: true });
+  assert.match(request.input, /^https:\/\/de655c2f\.sibforms\.com\/serve\//);
+  assert.notEqual(request.input, process.env.BREVO_SUBMIT_FORM_URL);
+  const body = new URLSearchParams(request.init.body);
+  assert.equal(body.get("EMAIL"), "krishna@trackmcp.com");
+  assert.equal(body.get("MCP_NAME"), notification.mcpName);
+  assert.equal(body.get("GITHUB_REPO_URL"), notification.githubUrl);
+  assert.equal(body.get("TRACKMCP_URL"), notification.trackmcpUrl);
+  // Brevo drops a bare server-side post: it needs to look like the form's own request.
+  assert.match(request.init.headers["User-Agent"], /Mozilla\/5\.0/);
+  assert.match(request.init.headers.Accept, /application\/json/);
+});
+
+test("owner notification failure never throws", async () => {
+  process.env.BREVO_OWNER_NOTIFY_FORM_URL = "https://example.test/owner-notify";
+  globalThis.fetch = async () => { throw new Error("Brevo unavailable"); };
+
+  await assert.doesNotReject(async () => {
+    assert.deepEqual(await notifyBrevoOwnerSubmission(notification), { ok: false });
+  });
+});
+
+test("owner notification reports a rejected post as a failure", async () => {
+  process.env.BREVO_OWNER_NOTIFY_FORM_URL = "https://example.test/owner-notify";
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false }), { status: 200 });
+
+  assert.deepEqual(await notifyBrevoOwnerSubmission(notification), { ok: false });
 });
