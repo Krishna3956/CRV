@@ -301,6 +301,30 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
         if (existing.error) return retryable(existing.error, "existing_versions", signal?.aborted ?? false);
         const writes = buildCatalogVersionWrites(job.workspace_id, ownedObservations, (existing.data || []) as ExistingCatalogVersion[]);
         if (!writes.length) return { outcome: "succeeded" as const };
+        /* Which observation became which row, in one bounded line. A snapshot
+           row keeps no reference to the event it came from, so a row that says
+           zero items cannot be traced back to the event that produced it. */
+        console.warn(
+          "TrackMCP catalog snapshot rows",
+          JSON.stringify({
+            workspace_id: job.workspace_id,
+            rows: writes.slice(0, 20).map((write) => ({
+              kind: write.catalog_kind,
+              transport: write.transport,
+              item_count: write.item_count,
+              name_hashes: write.item_name_hashes.length,
+              uri_hashes: write.item_uri_hashes.length,
+              discovered_at: write.discovered_at,
+            })),
+            observations: ownedObservations.slice(0, 20).map((observation) => ({
+              kind: observation.catalog_kind ?? null,
+              raw_count: observation.catalog_item_count ?? null,
+              name_hashes: Array.isArray(observation.catalog_item_name_hashes) ? observation.catalog_item_name_hashes.length : 0,
+              uri_hashes: Array.isArray(observation.catalog_item_uri_hashes) ? observation.catalog_item_uri_hashes.length : 0,
+              started_at: observation.started_at ?? null,
+            })),
+          }),
+        );
         const persisted = await admin.from("trackmcp_catalog_versions").upsert(writes, { onConflict: "workspace_id,server_id,environment_id,transport,catalog_kind,snapshot_hash", ignoreDuplicates: true });
         return persisted.error ? retryable(persisted.error, "catalog_upsert", signal?.aborted ?? false) : { outcome: "succeeded" as const };
       } catch (error) {
