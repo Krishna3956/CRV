@@ -80,7 +80,10 @@ jobs:
             services=$(aws apprunner list-services --region ap-south-1 \
               --query 'ServiceSummaryList[].[ServiceName,ServiceArn,Status]' --output text 2>&1 || true)
             echo "$services"
-            arn=$(printf '%s\n' "$services" | awk 'tolower($1) ~ /trackmcp/ {print $2; exit}')
+            # Exactly trackmcp-web. A substring match took the first service
+            # whose name contained "trackmcp", which is trackmcp-customer-mcp-uat,
+            # so every platform fact collected described the wrong service.
+            arn=$(printf '%s\n' "$services" | awk 'tolower($1) == "trackmcp-web" {print $2; exit}')
             echo "service_arn=$arn"
             if [ -n "${arn:-}" ]; then
               aws apprunner describe-service --service-arn "$arn" --region ap-south-1 --output json 2>&1 \
@@ -88,7 +91,7 @@ jobs:
               aws apprunner list-operations --service-arn "$arn" --region ap-south-1 --max-results 40 --output json 2>&1 \
                 || echo "(list-operations denied or failed)"
             else
-              echo "(no apprunner service matched trackmcp; list-services may be denied)"
+              echo "(no apprunner service named trackmcp-web; list-services may be denied)"
             fi
             echo "--- log lines ---"
             groups=$(aws logs describe-log-groups --log-group-name-prefix /aws/apprunner \
