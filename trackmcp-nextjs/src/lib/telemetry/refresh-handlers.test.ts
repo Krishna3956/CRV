@@ -346,3 +346,37 @@ test("no environment row means a null environment id rather than a foreign key t
   assert.ok(versionWrite, "expected a catalog version write");
   assert.equal(versionWrite?.rows[0].environment_id, null);
 });
+
+test("a read observation does not replace the listing it followed", async () => {
+  const realEnvironmentId = "55555555-5555-4555-8555-555555555555";
+  const listing = {
+    ...catalogEvent,
+    event_type: "catalog",
+    catalog_kind: "prompts",
+    catalog_item_count: 1,
+    catalog_item_name_hashes: ["c".repeat(64)],
+    catalog_item_uri_hashes: [],
+    started_at: "2026-01-02T00:00:00Z",
+  };
+  const read = {
+    ...catalogEvent,
+    event_type: "protocol",
+    catalog_kind: "prompts",
+    catalog_item_count: null,
+    catalog_item_name_hashes: [],
+    catalog_item_uri_hashes: [],
+    started_at: "2026-01-02T00:00:05Z",
+  };
+  const { admin, writes } = catalogEnvironmentAdmin([read, listing], realEnvironmentId);
+  const created = createRefreshJob({ id: "catalog-read", workspace_id: workspace, kind: "catalog_recompute", dedupe_key: "catalog-read:1", now: new Date("2026-01-01T00:00:00.000Z") });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const result = await createRefreshJobHandlers(admin as never).catalog_recompute?.({ job: created.job, now: new Date() });
+  assert.equal(result?.outcome, "succeeded");
+  const versionWrite = writes.find((entry) => entry.table === "trackmcp_catalog_versions");
+  assert.ok(versionWrite, "expected a catalog version write");
+  const promptsRow = versionWrite?.rows.find((row) => row.catalog_kind === "prompts");
+  assert.ok(promptsRow, "expected a prompts snapshot row");
+  assert.equal(promptsRow?.item_count, 1);
+  assert.equal((promptsRow?.item_name_hashes as string[]).length, 1);
+});
