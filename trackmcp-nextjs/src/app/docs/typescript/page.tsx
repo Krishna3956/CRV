@@ -212,6 +212,14 @@ redactEvent: (event) => event // return null to drop this event
           bounded queue of 500 events or 2 MiB; oldest queued events are dropped when
           those limits are reached. Telemetry is fail-open and never blocks tool execution.
         </Para>
+        <Para>
+          Events leave on a short timer, 250ms by default, so a script that runs for a
+          second still delivers before it ends. Raise{" "}
+          <Inline>flushIntervalMs</Inline> if you would rather batch more, and call{" "}
+          <Inline>flush()</Inline> before a deliberate exit. If the process ends while
+          events are still queued, they are written to a spool file and sent by the next
+          run that uses the same key.
+        </Para>
       </DocSection>
 
       <DocSection id="account-identity" title="Optional account identity">

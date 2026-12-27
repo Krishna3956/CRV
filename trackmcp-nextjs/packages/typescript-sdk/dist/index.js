@@ -216,8 +216,19 @@ function freezeClone(value) {
    SIGTERM, or a developer presses Ctrl-C (SIGINT). Whatever still cannot be
    delivered within the bounded window is persisted so the next run delivers it
    instead of losing it. SIGKILL cannot be covered: nothing runs after it. */
-const EXIT_FLUSH_TIMEOUT_MS = 2000;
+const EXIT_FLUSH_TIMEOUT_MS = 5000;
 const EXIT_FLUSH_RETRY_MS = 100;
+/* Delivery is time-based first and exit-based second. Buffering until the event
+   loop drains looks harmless and is not: an MCP server is usually a child
+   process, and the host that spawned it kills it the moment its own work ends.
+   A five-second interval meant the child was killed before its first flush, so
+   a developer who ran the documented example once saw an empty dashboard and
+   nothing told them why. A few hundred milliseconds is invisible in a session
+   and short enough that a two-second script still delivers. */
+const DEFAULT_FLUSH_INTERVAL_MS = 250;
+/* One batch in flight is enough; when the queue is already at batch size there
+   is nothing to gain by waiting, so the next tick sends immediately. */
+const IMMEDIATE_FLUSH_INTERVAL_MS = 0;
 const clientsWithPendingEvents = new Set();
 let exitHooksInstalled = false;
 let exitInProgress = false;
@@ -298,6 +309,7 @@ export class TrackMCPClient {
     toolCatalog = new Map();
     intentTools = new Set();
     timer;
+    timerDueMs;
     flushing;
     /* The batch currently handed to a request. It has left the queue but is not
        delivered, so it is still owed to the next run if this process exits now. */
@@ -324,7 +336,7 @@ export class TrackMCPClient {
             maxPayloadDepth: options.maxPayloadDepth ?? DEFAULT_MAX_PAYLOAD_DEPTH,
             maxPayloadKeys: options.maxPayloadKeys ?? DEFAULT_MAX_PAYLOAD_KEYS,
             maxStringLength: options.maxStringLength ?? DEFAULT_MAX_STRING_LENGTH,
-            flushIntervalMs: options.flushIntervalMs ?? 5000,
+            flushIntervalMs: options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
             spoolPath: options.spoolPath,
             exitFlushTimeoutMs: Math.max(0, Math.min(10_000, Math.floor(options.exitFlushTimeoutMs ?? EXIT_FLUSH_TIMEOUT_MS))),
             maxBatchSize: Math.max(1, Math.floor(options.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE)),
@@ -346,9 +358,33 @@ export class TrackMCPClient {
             this.emitDiagnostic({ kind: "missing_api_key", retrying: false });
         if (!this.options.disabled) {
             this.recoverSpool();
-            this.timer = setInterval(() => void this.flush(), this.options.flushIntervalMs);
-            this.timer.unref?.();
+            this.scheduleFlush(this.options.flushIntervalMs);
         }
+    }
+    /* One pending timer at a time. A shorter delay than the one already scheduled
+       replaces it, so a burst does not wait out a quiet period; a longer delay
+       never postpones a flush that is already due. */
+    scheduleFlush(delayMs) {
+        if (this.options.disabled)
+            return;
+        const delay = Math.max(0, Math.floor(delayMs));
+        if (this.timer && this.timerDueMs !== undefined && this.timerDueMs <= delay)
+            return;
+        if (this.timer)
+            clearTimeout(this.timer);
+        this.timerDueMs = delay;
+        this.timer = setTimeout(() => {
+            this.timer = undefined;
+            this.timerDueMs = undefined;
+            void this.flush().finally(() => {
+                // Keep delivering on the steady interval for as long as the client is
+                // alive: a queue that filled while a batch was in flight is not left
+                // waiting for the next external event.
+                if (this.queue.length > 0)
+                    this.scheduleFlush(this.options.flushIntervalMs);
+            });
+        }, delay);
+        this.timer.unref?.();
     }
     emitDiagnostic(error) {
         const now = Date.now();
@@ -623,6 +659,8 @@ export class TrackMCPClient {
         this.queue.push(event);
         this.queueBytes += eventBytes;
         markPendingExit(this);
+        if (this.queue.length >= this.options.maxBatchSize)
+            this.scheduleFlush(IMMEDIATE_FLUSH_INTERVAL_MS);
         while (this.queue.length > this.options.maxQueueEvents || this.queueBytes > this.options.maxQueueBytes) {
             const dropped = this.queue.shift();
             if (!dropped)
@@ -670,7 +708,7 @@ export class TrackMCPClient {
             writeFileSync(temp, JSON.stringify(events), "utf8");
             renameSync(temp, file);
             this.diagnosticCounts.spooledEvents = events.length;
-            console.warn(`TrackMCP telemetry delivery did not settle before exit. Persisted ${events.length} event(s) to ${file}; the next run with this key delivers them.`);
+            console.warn(`TrackMCP: ${events.length} telemetry event(s) were still queued when the process exited, so they were saved to ${file} and will be sent on the next run that uses this key. This usually means the process ended before the next flush was due; calling flush() before exit, or leaving the process running a moment longer, avoids it.`);
             return events.length;
         }
         catch {

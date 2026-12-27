@@ -208,9 +208,11 @@ export declare class TrackMCPClient {
     private readonly toolCatalog;
     private readonly intentTools;
     private timer?;
+    private timerDueMs?;
     private flushing?;
     private inFlightEvents;
     constructor(options: TrackMCPOptions);
+    private scheduleFlush;
     private emitDiagnostic;
     capture(event: Omit<TrackMCPEvent, "event_id" | "service" | "environment" | "schema_version" | "observation_source"> & {
         schema_version?: string;
