@@ -273,3 +273,76 @@ test("catalog entity refresh writes bounded prompt reads with explicit result st
   assert.equal((entityWrite.rows[0] as { result_type?: string }).result_type, "input_required");
   assert.equal(JSON.stringify(entityWrite.rows).includes("secret-prompt-name"), false);
 });
+
+function catalogEnvironmentAdmin(events: unknown[], realEnvironmentId: string | null) {
+  const writes: Array<{ table: string; rows: Array<Record<string, unknown>> }> = [];
+  let serverIds: string[] = [];
+  const admin = {
+    from(table: string) {
+      const query: Record<string, unknown> = {
+        select() { return query; },
+        eq() { return query; },
+        gte() { return query; },
+        lt() { return query; },
+        order() { return query; },
+        in() { return query; },
+        limit: async () => {
+          if (table === "trackmcp_events") return { data: events, error: null };
+          if (table === "trackmcp_servers") return { data: serverIds.map((id) => ({ id })), error: null };
+          if (table === "trackmcp_environments") {
+            return { data: realEnvironmentId ? serverIds.map((id) => ({ id: realEnvironmentId, server_id: id, name: "production" })) : [], error: null };
+          }
+          return { data: [], error: null };
+        },
+        upsert: async (rows: Array<Record<string, unknown>>) => {
+          writes.push({ table, rows });
+          if (table === "trackmcp_servers") serverIds = rows.map((row) => String(row.id));
+          return { error: null };
+        },
+      };
+      return query;
+    },
+  };
+  return { admin, writes };
+}
+
+const catalogEvent = {
+  server_id: null,
+  service: "clean-run-mcp",
+  environment: "production",
+  environment_id: null,
+  session_id: "session-1",
+  transport: "streamable_http",
+  protocol_version: "2025-11-25",
+  catalog_kind: "tools",
+  catalog_item_count: 2,
+  catalog_item_name_hashes: ["a".repeat(64), "b".repeat(64)],
+  catalog_item_uri_hashes: [],
+  started_at: "2026-01-02T00:00:00Z",
+};
+
+test("a derived environment id is replaced by the id the environment row actually has", async () => {
+  const realEnvironmentId = "44444444-4444-4444-8444-444444444444";
+  const { admin, writes } = catalogEnvironmentAdmin([catalogEvent], realEnvironmentId);
+  const created = createRefreshJob({ id: "catalog-env", workspace_id: workspace, kind: "catalog_recompute", dedupe_key: "catalog-env:1", now: new Date("2026-01-01T00:00:00.000Z") });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const result = await createRefreshJobHandlers(admin as never).catalog_recompute?.({ job: created.job, now: new Date() });
+  assert.equal(result?.outcome, "succeeded");
+  const versionWrite = writes.find((entry) => entry.table === "trackmcp_catalog_versions");
+  assert.ok(versionWrite, "expected a catalog version write");
+  assert.equal(versionWrite?.rows.length, 1);
+  assert.equal(versionWrite?.rows[0].environment_id, realEnvironmentId);
+});
+
+test("no environment row means a null environment id rather than a foreign key that cannot resolve", async () => {
+  const { admin, writes } = catalogEnvironmentAdmin([catalogEvent], null);
+  const created = createRefreshJob({ id: "catalog-no-env", workspace_id: workspace, kind: "catalog_recompute", dedupe_key: "catalog-no-env:1", now: new Date("2026-01-01T00:00:00.000Z") });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const result = await createRefreshJobHandlers(admin as never).catalog_recompute?.({ job: created.job, now: new Date() });
+  assert.equal(result?.outcome, "succeeded");
+  const versionWrite = writes.find((entry) => entry.table === "trackmcp_catalog_versions");
+  assert.ok(versionWrite, "expected a catalog version write");
+  assert.equal(versionWrite?.rows[0].environment_id, null);
+});

@@ -179,14 +179,41 @@ function stableUuid(seed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * Create the environment rows and hand back the ids the database actually
+ * assigned. The environments table generates its own uuid, so the id this
+ * handler derives from `serverId:environment:<name>` is a label and not a row.
+ * Writing it onto a catalog version violates
+ * trackmcp_catalog_versions_environment_id_fkey (23503) for every workspace
+ * whose observations carry a derived id, which is every SDK workspace that
+ * reports a service and an environment but no ids.
+ */
 async function ensureCatalogEnvironmentRows(admin: RefreshAdmin, environments: ReadonlyArray<{ serverId: string; name: string }>) {
   const unique = [...new Map(environments.map((entry) => [`${entry.serverId}:${entry.name}`, entry])).values()];
-  if (!unique.length) return { error: null };
+  const ids = new Map<string, string>();
+  if (!unique.length) return { error: null, ids };
   const inserted = await admin.from("trackmcp_environments").upsert(unique.map((entry) => ({
     server_id: entry.serverId,
     name: entry.name,
   })), { onConflict: "server_id,name", ignoreDuplicates: true });
-  return { error: inserted.error };
+  if (inserted.error) return { error: inserted.error, ids };
+  const wanted = new Set(unique.map((entry) => entry.serverId));
+  const base = admin.from("trackmcp_environments").select("id,server_id,name");
+  // Older adapters expose no `in` filter; fall back to the bounded read and
+  // filter by the servers we just wrote for.
+  const scoped = typeof (base as { in?: unknown }).in === "function"
+    ? (base as unknown as { in(column: string, values: string[]): Query }).in("server_id", [...wanted])
+    : base;
+  const rows = await scoped.limit(MAX_ROWS);
+  if (rows.error) return { error: rows.error, ids };
+  for (const row of rows.data || []) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { id?: unknown; server_id?: unknown; name?: unknown };
+    if (!uuid(record.id) || typeof record.server_id !== "string" || typeof record.name !== "string") continue;
+    if (!wanted.has(record.server_id)) continue;
+    ids.set(`${record.server_id}:${record.name}`, record.id);
+  }
+  return { error: null, ids };
 }
 
 function factsFromRows(rows: unknown[]): TrackMCPFact[] {
@@ -263,7 +290,13 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
         if (registry.error) return retryable(registry.error, "server_registry", signal?.aborted ?? false);
         const registered = await ensureCatalogEnvironmentRows(admin, derived.filter((entry) => entry.serverId && entry.environmentName).map((entry) => ({ serverId: entry.serverId, name: entry.environmentName })));
         if (registered.error) return retryable(registered.error, "environment_registry", signal?.aborted ?? false);
-        const ownedObservations = derived.filter((entry) => registry.owned.has(entry.serverId)).map((entry) => entry.observation);
+        /* Point the snapshot at the environment row that exists, not at the
+           label derived from its name. With no environment name there is no row
+           to reference, and the column is nullable on purpose. */
+        const ownedObservations = derived.filter((entry) => registry.owned.has(entry.serverId)).map((entry) => ({
+          ...entry.observation,
+          environment_id: (entry.environmentName ? registered.ids.get(`${entry.serverId}:${entry.environmentName}`) : undefined) ?? null,
+        }));
         const existing = await admin.from("trackmcp_catalog_versions").select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,complete,truncated,discovered_at").eq("workspace_id", job.workspace_id).order("discovered_at", { ascending: false }).limit(MAX_ROWS);
         if (existing.error) return retryable(existing.error, "existing_versions", signal?.aborted ?? false);
         const writes = buildCatalogVersionWrites(job.workspace_id, ownedObservations, (existing.data || []) as ExistingCatalogVersion[]);
