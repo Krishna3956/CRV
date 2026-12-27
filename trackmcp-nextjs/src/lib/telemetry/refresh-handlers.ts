@@ -93,6 +93,15 @@ function sanitizeDiagnostic(value: string): string {
     .slice(0, 300);
 }
 
+/* Four scheduler batches can claim catalog work for the same workspace at the
+   same instant. When they collide the database says so with a deadlock, a
+   serialization failure or a lock timeout, and none of those mean the handler is
+   broken: the winner already did the work. Parking those behind the retry
+   backoff - up to twelve hours - is what made a healthy read model look stale,
+   so they are requeued immediately instead. Everything else keeps the retryable
+   behaviour it has today. */
+const WRITE_CONFLICT_CODES = new Set(["40P01", "40001", "55P03"]);
+
 function retryable(error: unknown, step = "unknown", aborted = false) {
   const message = error instanceof Error
     ? error.message
@@ -109,11 +118,13 @@ function retryable(error: unknown, step = "unknown", aborted = false) {
         : "refresh handler failed";
   const structured = error && typeof error === "object" ? error as Record<string, unknown> : {};
   const databaseCode = typeof structured.code === "string" ? structured.code.toUpperCase() : "";
+  const writeConflict = WRITE_CONFLICT_CODES.has(databaseCode);
   console.warn(
     "TrackMCP refresh handler error",
     JSON.stringify({
       step,
       aborted,
+      deferred: writeConflict,
       name: error instanceof Error ? error.name : null,
       code: databaseCode || null,
       message: sanitizeDiagnostic(message),
@@ -136,6 +147,7 @@ function retryable(error: unknown, step = "unknown", aborted = false) {
           : /timeout|timed out/i.test(lowerMessage)
             ? "handler_timeout"
             : "handler_failure";
+  if (writeConflict) return { outcome: "deferred" as const, error_code: "write_conflict", detail: message.slice(0, 200) };
   return { outcome: "retryable" as const, error_code: errorCode, detail: message.slice(0, 200) };
 }
 

@@ -103,6 +103,10 @@ function snapshotFromExisting(row: ExistingCatalogVersion): CatalogSnapshotContr
  * row per server/environment/transport/kind. The newest observation wins; malformed
  * identifiers are ignored rather than coerced into foreign keys.
  */
+function catalogWriteKey(write: CatalogVersionWrite): string {
+  return [write.server_id, write.environment_id, write.transport, write.catalog_kind, write.snapshot_hash].join("\u0000");
+}
+
 export function buildCatalogVersionWrites(workspaceId: string, rows: readonly CatalogObservationRow[], previousRows: readonly ExistingCatalogVersion[] = [], now = new Date()): CatalogVersionWrite[] {
   const newest = new Map<string, CatalogObservationRow>();
   for (const row of rows) {
@@ -171,5 +175,9 @@ export function buildCatalogVersionWrites(workspaceId: string, rows: readonly Ca
       discovered_at: normalized.snapshot.observed_at || now.toISOString(),
     });
   }
+  // Two workers can write the same keys for one workspace at the same time.
+  // Sorting by the conflict key gives every writer the same lock order, which is
+  // what keeps a concurrent pair from deadlocking.
+  writes.sort((left, right) => catalogWriteKey(left).localeCompare(catalogWriteKey(right)));
   return writes;
 }

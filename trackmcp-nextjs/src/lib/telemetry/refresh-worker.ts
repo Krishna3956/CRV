@@ -44,7 +44,7 @@ export type RefreshWorkerOptions = {
 
 export type RefreshWorkerRunResult =
   | { ok: true; state: "idle" }
-  | { ok: true; state: "succeeded" | "retryable" | "failed"; job: TrackMCPRefreshJob }
+  | { ok: true; state: "succeeded" | "retryable" | "failed" | "deferred"; job: TrackMCPRefreshJob }
   | { ok: false; code: "invalid_worker" | "missing_handler" | "claim_failed" | "persist_failed"; message: string };
 
 export type RefreshBatchOptions = {
@@ -59,6 +59,8 @@ export type RefreshBatchResult = {
   processed: number;
   succeeded: number;
   retryable: number;
+  /** Jobs a handler asked to requeue immediately, usually a write conflict. */
+  deferred: number;
   failed: number;
   idle: boolean;
   aborted: boolean;
@@ -71,6 +73,8 @@ export type RefreshBatchResult = {
   retryable_error_codes: Record<string, number>;
   /** Bounded job-kind counts for retryable jobs in this invocation. */
   retryable_error_kinds: Record<string, number>;
+  /** Bounded job-kind counts for deferred jobs in this invocation. */
+  deferred_error_kinds: Record<string, number>;
   /** Server-side timestamp for interpreting the bounded metrics. */
   observed_at: string;
 };
@@ -205,7 +209,10 @@ export async function runRefreshJobOnce(options: RefreshWorkerOptions): Promise<
   } catch {
     return { ok: false, code: "persist_failed", message: "Unable to persist refresh-job result." };
   }
-  return { ok: true, state: transition.job.state as "succeeded" | "retryable" | "failed", job: transition.job };
+  // A deferred handler result leaves the job queued and immediately claimable.
+  // Report it as its own state so a batch can count it rather than write into a
+  // key that does not exist.
+  return { ok: true, state: (transition.job.state === "queued" ? "deferred" : transition.job.state) as "succeeded" | "retryable" | "failed" | "deferred", job: transition.job };
 }
 
 /**
@@ -221,9 +228,9 @@ export async function runRefreshJobBatch(
   const maxDurationMs = batch.maxDurationMs ?? DEFAULT_BATCH_DURATION_MS;
   const observedAt = options.now?.() ?? new Date();
   if (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > 100 || !Number.isInteger(maxDurationMs) || maxDurationMs < 1 || maxDurationMs > 60_000) {
-    return { processed: 0, succeeded: 0, retryable: 0, failed: 0, idle: false, aborted: false, errors: ["invalid_worker"], max_queue_lag_ms: 0, max_attempt_count: 0, retryable_error_codes: {}, retryable_error_kinds: {}, observed_at: observedAt.toISOString() };
+    return { processed: 0, succeeded: 0, retryable: 0, deferred: 0, failed: 0, idle: false, aborted: false, errors: ["invalid_worker"], max_queue_lag_ms: 0, max_attempt_count: 0, retryable_error_codes: {}, retryable_error_kinds: {}, deferred_error_kinds: {}, observed_at: observedAt.toISOString() };
   }
-  const summary: RefreshBatchResult = { processed: 0, succeeded: 0, retryable: 0, failed: 0, idle: false, aborted: false, errors: [], max_queue_lag_ms: 0, max_attempt_count: 0, retryable_error_codes: {}, retryable_error_kinds: {}, observed_at: observedAt.toISOString() };
+  const summary: RefreshBatchResult = { processed: 0, succeeded: 0, retryable: 0, deferred: 0, failed: 0, idle: false, aborted: false, errors: [], max_queue_lag_ms: 0, max_attempt_count: 0, retryable_error_codes: {}, retryable_error_kinds: {}, deferred_error_kinds: {}, observed_at: observedAt.toISOString() };
   const batchHeapBefore = currentHeapMb();
   logHeapPhase("refresh batch", {
     phase: "begin",
@@ -259,6 +266,7 @@ export async function runRefreshJobBatch(
           recordRetryableLabel(summary.retryable_error_codes, result.job.last_error_code);
           recordRetryableLabel(summary.retryable_error_kinds, result.job.kind);
         }
+        if (result.state === "deferred") recordRetryableLabel(summary.deferred_error_kinds, result.job.kind);
       }
       summary.processed += 1;
       summary[result.state] += 1;

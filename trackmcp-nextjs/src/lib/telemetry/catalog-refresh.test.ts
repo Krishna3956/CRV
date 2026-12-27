@@ -52,3 +52,15 @@ test("labels missing or unsafe transport values as unknown", () => {
   const [write] = buildCatalogVersionWrites("workspace-1", [{ server_id: server, catalog_kind: "tools", catalog_item_count: 0, transport: "private-socket" }]);
   assert.equal(write.transport, "unknown");
 });
+
+test("writes are ordered by the conflict key so concurrent workers take locks in one order", () => {
+  const second = "33333333-3333-4333-8333-333333333333";
+  const writes = buildCatalogVersionWrites("workspace-1", [
+    { server_id: second, catalog_kind: "tools", catalog_item_count: 1, catalog_item_name_hashes: [hash], started_at: "2026-01-02T00:00:00Z" },
+    { server_id: server, catalog_kind: "resources", catalog_item_count: 1, catalog_item_name_hashes: [hash], started_at: "2026-01-02T00:00:00Z" },
+    { server_id: server, catalog_kind: "prompts", catalog_item_count: 1, catalog_item_name_hashes: [hash], started_at: "2026-01-02T00:00:00Z" },
+  ]);
+  const keys = writes.map((write) => [write.server_id, write.environment_id, write.transport, write.catalog_kind].join("|"));
+  assert.deepEqual(keys, [...keys].sort());
+  assert.equal(writes.length, 3);
+});

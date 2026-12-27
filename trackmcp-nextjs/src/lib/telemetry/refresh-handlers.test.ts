@@ -273,3 +273,40 @@ test("catalog entity refresh writes bounded prompt reads with explicit result st
   assert.equal((entityWrite.rows[0] as { result_type?: string }).result_type, "input_required");
   assert.equal(JSON.stringify(entityWrite.rows).includes("secret-prompt-name"), false);
 });
+
+function conflictingAdmin(code: string, message: string) {
+  return {
+    from() {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        gte() { return query; },
+        lt() { return query; },
+        order() { return query; },
+        limit: async () => ({ data: null, error: { code, message } }),
+        upsert: async () => ({ error: null }),
+      };
+      return query;
+    },
+  };
+}
+
+test("a deadlocked catalog write is deferred instead of parked behind the retry backoff", async () => {
+  const created = createRefreshJob({ id: "catalog-conflict", workspace_id: workspace, kind: "catalog_recompute", dedupe_key: "catalog-conflict:1", now: new Date("2026-01-01T00:00:00.000Z") });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const result = await createRefreshJobHandlers(conflictingAdmin("40P01", "deadlock detected") as never)
+    .catalog_recompute?.({ job: created.job, now: new Date() });
+  assert.equal(result?.outcome, "deferred");
+  assert.equal(result?.error_code, "write_conflict");
+});
+
+test("only a write conflict is deferred: a duplicate key still retries", async () => {
+  const created = createRefreshJob({ id: "catalog-duplicate", workspace_id: workspace, kind: "catalog_recompute", dedupe_key: "catalog-duplicate:1", now: new Date("2026-01-01T00:00:00.000Z") });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const result = await createRefreshJobHandlers(conflictingAdmin("23505", "duplicate key value violates unique constraint") as never)
+    .catalog_recompute?.({ job: created.job, now: new Date() });
+  assert.equal(result?.outcome, "retryable");
+  assert.equal(result?.error_code, "unique_conflict");
+});

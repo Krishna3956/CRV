@@ -182,3 +182,29 @@ test("batch cancellation is passed to the active handler", async () => {
   assert.equal(received?.aborted, true);
   assert.equal(result.aborted, true);
 });
+
+test("a deferred handler result is counted as deferred and leaves the job claimable", async () => {
+  const store = storeFor(job());
+  const result = await runRefreshJobOnce({
+    store,
+    owner: "worker-1",
+    now: () => now,
+    handlers: { catalog_recompute: async () => ({ outcome: "deferred", detail: "deadlock detected" }) },
+  });
+  assert.equal(result.ok, true);
+  if (result.ok && result.state !== "idle") assert.equal(result.state, "deferred");
+  assert.equal(store.current.state, "queued");
+  assert.equal(store.current.available_at, now.toISOString());
+});
+
+test("a batch counts deferred work separately from retryable work", async () => {
+  const store = storeFor(job());
+  const summary = await runRefreshJobBatch(
+    { store, owner: "worker-1", now: () => now, handlers: { catalog_recompute: async () => ({ outcome: "deferred", detail: "deadlock detected" }) } },
+    { maxJobs: 1 },
+  );
+  assert.equal(summary.deferred, 1);
+  assert.equal(summary.retryable, 0);
+  assert.equal(summary.processed, 1);
+  assert.deepEqual(summary.deferred_error_kinds, { catalog_recompute: 1 });
+});
