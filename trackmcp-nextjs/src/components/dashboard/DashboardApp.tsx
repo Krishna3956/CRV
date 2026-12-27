@@ -4023,7 +4023,7 @@ function CapabilitiesView({
             <Kpi label="Feature activity" value={fmt(activity.total_calls)} icon={Activity} helper={`${analytics.range_days}-day window`} />
             <Kpi label="Feature activity, previous period" value={fmt(activity.previous_period_calls)} icon={TrendingUp} helper="Same-length comparison window" />
             <Kpi label="Error rate" value={activity.overall_error_rate === null ? "N/A" : percent(activity.overall_error_rate)} icon={ShieldCheck} helper="Explicit errors only; not a diagnosis" />
-            <Kpi label="Features used per account group" value={activity.avg_tools_used_per_account === null ? "N/A" : activity.avg_tools_used_per_account.toFixed(1)} icon={Blocks} helper={`Privacy-safe account groups · ${fmt(activity.advertised_tools)} capabilities observed`} />
+            <Kpi label="Features used per account group" value={activity.avg_tools_used_per_account === null ? "N/A" : activity.avg_tools_used_per_account.toFixed(1)} icon={Blocks} helper={`Privacy-safe account groups · ${plural(activity.advertised_tools, "capability observed", "capabilities observed")}`} />
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
             <Panel title="Most-used features" subtitle={`Top ${Math.min(8, analytics.tools.length)} of ${fmt(analytics.tools.length)} capabilities by observed calls`}>
@@ -4037,7 +4037,7 @@ function CapabilitiesView({
             </Panel>
             <Panel title="Breadth of adoption" subtitle="How many distinct features privacy-safe account groups used">
               <div className="space-y-3">
-                {activity.adoption_distribution.map((item) => <div key={item.bucket} className="flex items-center justify-between border-b border-line pb-2 text-sm"><span className="text-ink">{item.bucket}</span><span className="text-muted">{fmt(item.accounts)} account groups</span></div>)}
+                {activity.adoption_distribution.map((item) => <div key={item.bucket} className="flex items-center justify-between border-b border-line pb-2 text-sm"><span className="text-ink">{item.bucket}</span><span className="text-muted">{plural(item.accounts, "account group", "account groups")}</span></div>)}
               </div>
               <p className="mt-4 text-xs leading-relaxed text-faint">Activity without an optional account-group signal is excluded from this distribution. TrackMCP never turns missing identity evidence into a named customer.</p>
             </Panel>
@@ -4523,10 +4523,12 @@ function OutcomeEvidencePanel({ analytics }: { analytics: Analytics }) {
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <Kpi
-          label="Call completion rate"
+          label="Completion rate, reported final states"
           value={hasWorkflowTerminalEvidence ? percent(activity.completion_rate) : "N/A"}
           icon={Check}
-          helper={hasWorkflowTerminalEvidence ? "Calls with a reported final state" : "No reported final states yet"}
+          helper={hasWorkflowTerminalEvidence
+            ? `${fmt(totals.completed)} of ${fmt(totals.completed + totals.failed)} calls that reported a final state${totals.started === 0 ? " · no workflow starts reported" : ` · ${plural(totals.started, "workflow start", "workflow starts")} reported`}`
+            : "No reported final states yet"}
         />
         <Kpi label="Workflow starts" value={fmt(totals.started)} icon={Route} helper="Explicit workflow events only" />
         <Kpi label="Workflow failures" value={fmt(totals.failed)} icon={AlertTriangle} helper="Explicit workflow events only" />
@@ -5072,7 +5074,7 @@ function ClientsView({
             {people.top_accounts.length ? (
               <table className="w-full text-left text-sm" aria-label="Most active privacy-safe account groups">
                 <thead className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.08em] text-faint"><tr><th className="pb-3">Rank</th><th className="pb-3">Observed activity</th><th className="pb-3">Active days</th><th className="pb-3">Group type</th></tr></thead>
-                <tbody className="divide-y divide-line">{people.top_accounts.map((account) => <tr key={account.rank}><td className="py-3 font-medium text-ink">#{account.rank}</td><td className="py-3 text-muted">{fmt(account.activity_count)} observed events</td><td className="py-3 text-muted">{fmt(account.active_days)}</td><td className="py-3 text-muted">Privacy-safe account group</td></tr>)}</tbody>
+                <tbody className="divide-y divide-line">{people.top_accounts.map((account) => <tr key={account.rank}><td className="py-3 font-medium text-ink">#{account.rank}</td><td className="py-3 text-muted">{plural(account.activity_count, "observed event", "observed events")}</td><td className="py-3 text-muted">{fmt(account.active_days)}</td><td className="py-3 text-muted">Privacy-safe account group</td></tr>)}</tbody>
               </table>
             ) : <p className="py-6 text-sm text-muted">No privacy-safe account groups were observed in this period.</p>}
             <p className="mt-4 text-xs leading-relaxed text-faint">MCP does not define customer accounts. These groups come from an optional account-grouping rule configured by your team; raw identity values never leave the server.</p>
@@ -6606,7 +6608,7 @@ function UsageChart({ timeline }: { timeline: Analytics["timeline"] }) {
             fill={hoveredIndex === index ? "#15803d" : "#16a34a"}
             tabIndex={0}
             role="img"
-            aria-label={`${dateLabel(day.date)}: ${day.events} events, ${day.calls} calls, ${day.errors} errors`}
+            aria-label={`${dateLabel(day.date)}: ${plural(day.events, "event", "events")}, ${plural(day.calls, "call", "calls")}, ${plural(day.errors, "error", "errors")}`}
             onMouseEnter={() => setHoveredIndex(index)}
             onMouseLeave={() => setHoveredIndex(null)}
             onFocus={() => setHoveredIndex(index)}
