@@ -42,41 +42,74 @@ env:
 jobs:
   dump:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::872575360367:role/GitHubActionsDeployRole
           aws-region: ap-south-1
 
+      # Everything lands in a file and is uploaded as an artifact. The run log
+      # is not readable through the web UI for a long dump (it is virtualized)
+      # and the log endpoint needs a token, so a diagnostic that only prints is
+      # a diagnostic nobody can read afterwards. An artifact on a public
+      # repository is fetchable by anyone with the run id.
       - name: Dump
         run: |
           set -uo pipefail
-          minutes="${{ inputs.minutes }}"
-          if [ -z "$minutes" ]; then minutes=15; fi
-          pattern="${{ inputs.pattern }}"
-          now=$(date -u +%s)
-          from=$(( (now - minutes * 60) * 1000 ))
-          echo "window_ms=$from..$((now*1000)) minutes=$minutes pattern=[$pattern]"
-          groups=$(aws logs describe-log-groups --log-group-name-prefix /aws/apprunner \
-            --region ap-south-1 --query 'logGroups[].logGroupName' --output text 2>&1)
-          echo "groups=$groups"
-          for g in $groups; do
-            case "$g" in *trackmcp-web*) ;; *) continue;; esac
-            s=$from
-            while [ "$s" -lt $(( now * 1000 )) ]; do
-              e=$(( s + 300000 ))
-              if [ -n "$pattern" ]; then
-                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
-                  --start-time "$s" --end-time "$e" --limit 5000 --filter-pattern "$pattern" \
-                  --query 'events[].[timestamp,logStreamName,message]' --output json 2>&1 \
-                  | jq -c '.[]?' || true
-              else
-                aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
-                  --start-time "$s" --end-time "$e" --limit 5000 \
-                  --query 'events[].[timestamp,logStreamName,message]' --output json 2>&1 \
-                  | jq -c '.[]?' || true
-              fi
-              s=$e
+          out="dump-$(date -u +%Y%m%dT%H%M%SZ).log"
+          echo "artifact=$out" >> "$GITHUB_ENV"
+          {
+            minutes="${{ inputs.minutes }}"
+            if [ -z "$minutes" ]; then minutes=15; fi
+            pattern="${{ inputs.pattern }}"
+            now=$(date -u +%s)
+            from=$(( (now - minutes * 60) * 1000 ))
+            echo "window_ms=$from..$((now*1000)) minutes=$minutes pattern=[$pattern]"
+            echo "--- platform record: service ---"
+            services=$(aws apprunner list-services --region ap-south-1 \
+              --query 'ServiceSummaryList[].[ServiceName,ServiceArn,Status]' --output text 2>&1 || true)
+            echo "$services"
+            arn=$(printf '%s\n' "$services" | awk 'tolower($1) ~ /trackmcp/ {print $2; exit}')
+            echo "service_arn=$arn"
+            if [ -n "${arn:-}" ]; then
+              aws apprunner describe-service --service-arn "$arn" --region ap-south-1 --output json 2>&1 \
+                || echo "(describe-service denied or failed)"
+              aws apprunner list-operations --service-arn "$arn" --region ap-south-1 --max-results 40 --output json 2>&1 \
+                || echo "(list-operations denied or failed)"
+            else
+              echo "(no apprunner service matched trackmcp; list-services may be denied)"
+            fi
+            echo "--- log lines ---"
+            groups=$(aws logs describe-log-groups --log-group-name-prefix /aws/apprunner \
+              --region ap-south-1 --query 'logGroups[].logGroupName' --output text 2>&1)
+            echo "groups=$groups"
+            for g in $groups; do
+              case "$g" in *trackmcp-web*) ;; *) continue;; esac
+              s=$from
+              while [ "$s" -lt $(( now * 1000 )) ]; do
+                e=$(( s + 300000 ))
+                if [ -n "$pattern" ]; then
+                  aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                    --start-time "$s" --end-time "$e" --limit 5000 --filter-pattern "$pattern" \
+                    --query 'events[].[timestamp,logStreamName,message]' --output json 2>&1 \
+                    | jq -c '.[]?' || true
+                else
+                  aws logs filter-log-events --log-group-name "$g" --region ap-south-1 \
+                    --start-time "$s" --end-time "$e" --limit 5000 \
+                    --query 'events[].[timestamp,logStreamName,message]' --output json 2>&1 \
+                    | jq -c '.[]?' || true
+                fi
+                s=$e
+              done
             done
-          done
+          } > "$out" 2>&1
+          echo "lines=$(wc -l < "$out") bytes=$(wc -c < "$out")"
+          tail -c 120000 "$out"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-logs
+          path: dump-*.log
+          retention-days: 3
