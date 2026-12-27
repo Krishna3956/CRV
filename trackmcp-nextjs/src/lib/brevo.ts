@@ -1,3 +1,9 @@
+type BrevoOwnerNotification = {
+  githubUrl: string;
+  mcpName: string;
+  trackmcpUrl: string;
+};
+
 type BrevoRepositorySubmission = {
   email: string;
   githubUrl: string;
@@ -54,5 +60,64 @@ export async function syncBrevoRepositorySubmission({
   } catch (error) {
     console.error("Brevo repository submission sync failed", { error });
     return { configured: true, ok: false };
+  }
+}
+
+const DEFAULT_BREVO_OWNER_NOTIFY_FORM_URL =
+  "https://de655c2f.sibforms.com/serve/MUIFAIypc7LqaXIW9Y3ajeshIarF9OZEPks4u97SZxDUpq9AyKB1pVal5Nxi2kTjuFu_WxSJ5NF0bIqgiGTvtv2aa2_EdMuO-hsAyazT_9ZMQli2MvMrWuJdg7FHJgV2sYI9bZ9qRCvBtiuL4FXf5CEfgbVjAesruaYzznpEGbfAwpgG9dAUPt-56DEgWdD6iQfkn73O163aOdp1WA==";
+
+/*
+ * Relays a saved submission to the Brevo form whose confirmation email goes to
+ * the TrackMCP inbox, so the owner notification happens on the server.
+ *
+ * It used to be a Web3Forms POST from the submitter's browser, which is why
+ * submissions made without a browser (direct API calls) and submissions whose
+ * browser request was blocked, rate-limited or cancelled never produced an
+ * email. Web3Forms refuses server-side posts on the free plan, so the relay
+ * uses the same Brevo hosted-form path that already sends the submitter email.
+ */
+export async function notifyBrevoOwnerSubmission({
+  githubUrl,
+  mcpName,
+  trackmcpUrl,
+}: BrevoOwnerNotification): Promise<{ ok: boolean }> {
+  const endpoint = process.env.BREVO_OWNER_NOTIFY_FORM_URL || DEFAULT_BREVO_OWNER_NOTIFY_FORM_URL;
+
+  try {
+    const form = new URLSearchParams({
+      EMAIL: "krishna@trackmcp.com",
+      GITHUB_REPO_URL: githubUrl,
+      MCP_NAME: mcpName,
+      TRACKMCP_URL: trackmcpUrl,
+      email_address_check: "",
+      locale: "en",
+      html_type: "simple",
+    });
+    const response = await fetch(endpoint, {
+      method: "POST",
+      // Brevo answers 200 to a bare server-side POST but drops the submission:
+      // no row, no email. It only accepts the post when it looks like the form's
+      // own browser request, so the headers below are part of the contract.
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json, text/javascript, */*; q=0.01",
+        "User-Agent":
+          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      },
+      body: form,
+      signal: AbortSignal.timeout(5_000),
+    });
+
+    // A 200 with success:false is Brevo rejecting the post; log it instead of
+    // letting the notification disappear quietly.
+    const payload = (await response.json().catch(() => ({}))) as { success?: boolean };
+    const ok = response.ok && payload.success !== false;
+    if (!ok) {
+      console.error("Brevo owner notification failed", { status: response.status, mcpName });
+    }
+    return { ok };
+  } catch (error) {
+    console.error("Brevo owner notification failed", { error, mcpName });
+    return { ok: false };
   }
 }

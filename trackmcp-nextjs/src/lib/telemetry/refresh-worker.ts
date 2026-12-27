@@ -13,6 +13,7 @@ import {
   type TrackMCPRefreshJobKind,
   type TrackMCPRefreshJobResult,
 } from "./refresh-jobs.ts";
+import { getHeapStatistics } from "node:v8";
 
 export type RefreshJobClaimStore = {
   /** Must atomically claim one due job and return the post-claim row. */
@@ -118,6 +119,12 @@ function resultFromHandler(value: TrackMCPRefreshJobResult | void): TrackMCPRefr
   return { outcome: value.outcome, error_code: safe.code, detail: safe.detail };
 }
 
+/* V8's own number, not process.memoryUsage().heapUsed: the two disagreed by a
+   factor of twenty in a fatal report, and the ceiling is enforced on V8's. */
+function currentHeapMb(): number {
+  return Math.round(getHeapStatistics().used_heap_size / (1024 * 1024));
+}
+
 function recordRetryableLabel(counts: Record<string, number>, label: string | null): void {
   if (!label || !/^[a-zA-Z0-9_.-]{1,80}$/.test(label)) return;
   if (!Object.prototype.hasOwnProperty.call(counts, label) && Object.keys(counts).length >= MAX_RETRYABLE_ERROR_CODES) return;
@@ -145,11 +152,35 @@ export async function runRefreshJobOnce(options: RefreshWorkerOptions): Promise<
   if (!handler) {
     result = { outcome: "failed", error_code: "missing_handler", detail: `No handler registered for ${claimed.kind}` };
   } else {
+    /* What each handler costs, in one line. The process aborts at the 2048MB
+       heap ceiling with no HTTP request in flight, so the allocation is not
+       request-driven and a timer-based sampler cannot see it: a synchronous
+       allocation blocks the event loop, which is why the 250ms profiler stayed
+       armed and silent through eight aborts. A handler that logs its own delta
+       runs inside the allocation's own call stack, so it reports even when the
+       process is about to die. Logged on the failure path too, or a throwing
+       handler would be invisible. */
+    const heapBefore = currentHeapMb();
+    let loggedOutcome = "threw";
     try {
       result = resultFromHandler(await handler({ job: claimed, now, signal: options.signal }));
+      loggedOutcome = result.outcome;
     } catch (error) {
       const safe = safeError(error);
       result = { outcome: "retryable", error_code: safe.code, detail: safe.detail };
+    } finally {
+      const heapAfter = currentHeapMb();
+      console.warn(
+        "TrackMCP refresh handler heap",
+        JSON.stringify({
+          kind: claimed.kind,
+          workspace_id: claimed.workspace_id,
+          outcome: loggedOutcome,
+          heap_before_mb: heapBefore,
+          heap_after_mb: heapAfter,
+          delta_mb: heapAfter - heapBefore,
+        }),
+      );
     }
   }
 
