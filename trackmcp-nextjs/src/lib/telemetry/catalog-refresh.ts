@@ -174,3 +174,74 @@ export function buildCatalogVersionWrites(workspaceId: string, rows: readonly Ca
   }
   return writes;
 }
+
+export type CatalogVersionPersistence = {
+  inserts: CatalogVersionWrite[];
+  bumps: { id: string; discovered_at: string }[];
+  skipped: number;
+};
+
+/**
+ * Decide what to persist when a write collides with a row we already hold.
+ *
+ * The upsert is keyed on content, so an identical snapshot can only ever be
+ * ignored. That is right for idempotency and wrong for recency: a listing
+ * observed again after a bad snapshot was recorded could not be written back,
+ * so the bad row stayed newest and the number stayed wrong - the correct
+ * content was in the table the whole time, one row older. Give the colliding
+ * row the recency of this observation instead, so the content we hold becomes
+ * the current one.
+ *
+ * A duplicate that is already the newest row for its key is left alone:
+ * re-observing an unchanged listing must not rewrite history, and a genuine
+ * zero that repeats stays where it is.
+ */
+export function planCatalogVersionPersistence(writes: readonly CatalogVersionWrite[], existingRows: readonly ExistingCatalogVersion[] = []): CatalogVersionPersistence {
+  type Bucket = { newestId: string | null; newestAt: string; byHash: Map<string, { id: string; discovered_at: string }> };
+  const buckets = new Map<string, Bucket>();
+  const bucketFor = (key: string): Bucket => {
+    const found = buckets.get(key);
+    if (found) return found;
+    const created: Bucket = { newestId: null, newestAt: "", byHash: new Map() };
+    buckets.set(key, created);
+    return created;
+  };
+  for (const row of existingRows) {
+    const key = keyFor(row);
+    const id = text(row.id, 64);
+    const hash = text(row.snapshot_hash, 64);
+    if (!key || !id || !hash) continue;
+    const at = text(row.discovered_at, 40) || "";
+    const bucket = bucketFor(key);
+    bucket.byHash.set(hash, { id, discovered_at: at });
+    if (!bucket.newestId || at > bucket.newestAt) {
+      bucket.newestId = id;
+      bucket.newestAt = at;
+    }
+  }
+  const inserts: CatalogVersionWrite[] = [];
+  const bumps: { id: string; discovered_at: string }[] = [];
+  let skipped = 0;
+  for (const write of writes) {
+    const key = keyFor(write);
+    if (!key) continue;
+    const bucket = bucketFor(key);
+    const held = bucket.byHash.get(write.snapshot_hash);
+    if (!held) {
+      inserts.push(write);
+      if (!bucket.newestId || write.discovered_at > bucket.newestAt) {
+        bucket.newestId = null;
+        bucket.newestAt = write.discovered_at;
+      }
+      continue;
+    }
+    if (held.id === bucket.newestId || write.discovered_at <= bucket.newestAt) {
+      skipped += 1;
+      continue;
+    }
+    bumps.push({ id: held.id, discovered_at: write.discovered_at });
+    bucket.newestId = held.id;
+    bucket.newestAt = write.discovered_at;
+  }
+  return { inserts, bumps, skipped };
+}
