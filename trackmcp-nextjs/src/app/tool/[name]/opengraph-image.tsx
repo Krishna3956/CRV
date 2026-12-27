@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getToolByName } from "@/lib/repository/queries";
 import { ogImageResponse, readOgImage, writeOgImage } from "@/lib/og/store";
+import { OgRenderQueueFullError, withOgRenderSlot } from "@/lib/og/render-gate";
 import { formatCount } from "../../../lib/format/number";
 
 export const alt = "MCP server on TrackMCP";
@@ -24,7 +25,9 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
   const desc = (tool?.description || "A Model Context Protocol server in the TrackMCP directory.").slice(0, 140);
   const stars = tool?.stars || 0;
 
-  const rendered = new ImageResponse(
+  /* One render at a time per slot: a cold cache plus a crawler is what drove the
+     heap to the ceiling, so the burst is bounded here rather than trusted. */
+  const rendered = await withOgRenderSlot(async () => new ImageResponse(
     (
       <div
         style={{
@@ -91,7 +94,19 @@ export default async function ToolOgImage({ params }: { params: Promise<{ name: 
       </div>
     ),
     { ...size }
-  );
+  )).catch((error: unknown) => {
+    if (error instanceof OgRenderQueueFullError) return null;
+    throw error;
+  });
+  if (!rendered) {
+    /* Fail fast rather than park the connection: a crawler retries a 503, and a
+       visitor who lands on a queued slug gets the browser's own retry instead
+       of a request held open for half a minute. */
+    return new Response(null, {
+      status: 503,
+      headers: { "retry-after": "2", "cache-control": "no-store" },
+    });
+  }
   const bytes = await rendered.arrayBuffer();
   /* Only a real tool's image is kept. A slug that is not listed yet would
      otherwise store the fallback picture under a key that is never re-rendered

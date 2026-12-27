@@ -190,7 +190,8 @@
     "test:production-auth-workflow": "node --test scripts/production-auth-workflow.contract.test.mjs",
     "test:production-pilot-smoke": "node --test scripts/production-pilot-smoke.test.mjs",
     "mcp:import": "node scripts/import-mcp-repository.mjs",
-    "test:request-log": "node --test request-log.test.mjs"
+    "test:request-log": "node --test request-log.test.mjs",
+    "test:og-render-gate": "node --experimental-strip-types --test src/lib/og/render-gate.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",
