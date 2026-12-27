@@ -109,9 +109,14 @@ const PROFILER_SAMPLE_INTERVAL_BYTES = 32768;
 /* Half the ceiling, not three fifths. The heap is measured in V8's own numbers
    below, and those run far above what the process reports for itself, so the
    trigger fires earlier than the ratio alone suggests. */
-const PROFILER_TRIGGER_RATIO = 0.5;
+const PROFILER_TRIGGER_RATIO = 0.35;
 const PROFILER_TOP_SITES = 20;
-const PROFILER_CHECK_INTERVAL_MS = 5_000;
+/* A 2 GB heap can be reached inside a single five-second window: one instance
+   went from 132MB to its ceiling in 49 seconds with no completing request in
+   between, and a sampler that looks every five seconds can miss that entirely.
+   A quarter second costs a cheap getHeapStatistics call and turns the next
+   death into a named allocation site instead of a GC line. */
+const PROFILER_CHECK_INTERVAL_MS = 250;
 
 let profilerStarted = false;
 
