@@ -152,7 +152,7 @@ test("an ingest outage longer than the process persists the queue and the next r
     // Exactly once, not at least once: a spool that carries a batch twice still
     // delivers a plausible-looking number, which is worse than losing it.
     assert.equal(spooled.length, 4, `every undelivered event must be persisted exactly once, got ${spooled.length}`);
-    assert.match(stderr.join(""), /Persisted 4 event\(s\)/, "the failure must be reported, not silent");
+    assert.match(stderr.join(""), /4 telemetry event\(s\) were still queued when the process exited/, "the failure must be reported, not silent");
 
     // The outage ends. The next process with the same key and endpoint starts,
     // recovers the spool, and delivers what the previous run could not.
