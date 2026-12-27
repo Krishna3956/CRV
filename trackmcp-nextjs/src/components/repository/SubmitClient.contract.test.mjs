@@ -30,7 +30,10 @@ test("submit page preserves the three-step flow and Web3Forms attribution", () =
   assert.ok(emailField >= 0, "email field is present");
   assert.ok(sourceReveal > emailField, "source field is revealed after the email field");
   assert.doesNotMatch(source, /source-detail|selfReportedDetail|Get featured|FEATURED_BENEFITS/);
-  assert.match(source, /how_did_you_hear_about_trackmcp:\s*selfReportedSource/);
+  // The owner notification moved to the server; the self-reported source still
+  // travels with the submission, now only through submission_attribution.
+  assert.match(source, /self_reported_source:\s*selfReportedSource/);
+  assert.doesNotMatch(source, /sendWeb3Form/);
   assert.match(source, /wantsFeatured:\s*false/);
 });
 
