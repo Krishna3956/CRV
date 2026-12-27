@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Loader2,
 } from "lucide-react";
-import { sendWeb3Form } from "@/lib/web3forms";
 import { captureSubmissionAttribution, trackMarketingEvent } from "@/lib/marketing-analytics";
 
 /* Full submit-a-tool page: a focused three-field submission flow. Posts to
@@ -123,15 +122,6 @@ export function SubmitClient() {
         utm_campaign: submissionAttribution?.utm_campaign || null,
         landing_pathname: submissionAttribution?.landing_pathname || null,
         self_reported_source: selfReportedSource,
-      });
-      void sendWeb3Form({
-        subject: `New MCP submission, ${data.repo_name || url}`,
-        from_name: "TrackMCP · MCP Submit",
-        repository: url,
-        email,
-        wants_featured: "No",
-        how_did_you_hear_about_trackmcp: selfReportedSource,
-        source: "Submit page",
       });
       setListingUrl(typeof data.listing_url === "string" ? data.listing_url : "");
       setListingId(typeof data.listing_id === "string" ? data.listing_id : "");
