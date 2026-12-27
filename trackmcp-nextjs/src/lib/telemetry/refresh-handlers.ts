@@ -24,6 +24,7 @@ type Query = {
   lt?(column: string, value: string): Query;
   order(column: string, options: { ascending: boolean }): Query;
   limit(value: number): PromiseLike<QueryResult<unknown>>;
+  update(values: Record<string, unknown>): Query;
 };
 type RefreshAdmin = { from(table: string): Query & { upsert(rows: unknown[], options: { onConflict: string; ignoreDuplicates: boolean }): PromiseLike<{ error: { code?: string; message: string } | null }> } };
 type RefreshHandlerOptions = { taskTransitionsEnabled?: boolean };
@@ -351,7 +352,7 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
            to stay ordered is a separate change; this one only restores which
            row is current. */
         for (const bump of plan.bumps) {
-          const bumped = await admin.from("trackmcp_catalog_versions").update({ discovered_at: bump.discovered_at }).eq("workspace_id", job.workspace_id).eq("id", bump.id);
+          const bumped = await admin.from("trackmcp_catalog_versions").update({ discovered_at: bump.discovered_at }).eq("workspace_id", job.workspace_id).eq("id", bump.id) as QueryResult<unknown>;
           if (bumped.error) return retryable(bumped.error, "catalog_recency", signal?.aborted ?? false);
         }
         return { outcome: "succeeded" as const };
