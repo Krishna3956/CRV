@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
-import { syncBrevoRepositorySubmission } from "@/lib/brevo";
+import { notifyBrevoOwnerSubmission, syncBrevoRepositorySubmission } from "@/lib/brevo";
 import { getSupabaseAdmin } from "@/lib/repository/supabase";
 import { formatMcpName, toolSlug } from "@/lib/repository/types";
 import { SITE_URL } from "@/lib/seo";
@@ -140,8 +140,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Could not save the submission." }, { status: 500 });
   }
 
-  // Existing Web3Forms notification is sent client-side (Web3Forms free plan is client-only).
-  // Brevo is a best-effort CRM sync: an outage must never undo a saved listing.
+  // The owner notification belongs to the server path: it used to be a Web3Forms
+  // POST from the submitter's browser, so it was lost whenever no browser ran
+  // (direct API submissions) or the request was blocked, rate-limited or
+  // cancelled. Both Brevo relays are best-effort: an outage must never undo a
+  // saved listing.
+  await notifyBrevoOwnerSubmission({
+    githubUrl: url,
+    mcpName: formatMcpName(repoData.name),
+    trackmcpUrl,
+  });
+
   if (email) {
     await syncBrevoRepositorySubmission({
       email,
