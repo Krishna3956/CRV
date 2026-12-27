@@ -7,6 +7,7 @@ const { loadEnvConfig } = nextEnv;
 
 const distDir = process.env.NEXT_DIST_DIR || ".next";
 const serverPath = path.resolve(process.cwd(), distDir, "standalone", "server.js");
+const drainScript = path.resolve(process.cwd(), "scripts", "start-standalone-drained.mjs");
 
 // Match `next start` for local QA while keeping production deployment
 // configuration explicit through the container environment.
@@ -19,7 +20,7 @@ try {
   process.exit(1);
 }
 
-const child = spawn(process.execPath, [serverPath], {
+const child = spawn(process.execPath, [drainScript], {
   stdio: "inherit",
   env: {
     ...process.env,
