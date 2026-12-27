@@ -168,7 +168,7 @@ export default withTrackMCP(server, {
   environment: "production",     // production | staging | ...
   server_id: "3f1c9b7e-5d2a-4a61-9c04-7b8e1d2f6a55", // optional stable server id (UUID)
   server_version: "2026.10.26",  // bounded release metadata (optional)
-    sdk_version: "0.1.29",          // reviewed release metadata (optional)
+    sdk_version: "0.1.30",          // reviewed release metadata (optional)
   deployment_id: "deploy-42",     // bounded release metadata (optional)
   sampleRate: 1.0,               // 0-1, fraction of calls captured
   payloadMode: "redacted",      // metadata | redacted | full (all are bounded)

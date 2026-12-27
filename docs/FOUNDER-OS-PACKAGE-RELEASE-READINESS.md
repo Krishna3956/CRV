@@ -7,9 +7,9 @@ used here and no package is published automatically.
 
 | Package | Version | Evidence |
 | --- | --- | --- |
-| `@trackmcp/sdk` | `0.1.29` | release candidate: the in-flight batch is persisted on exit, so a process that ends mid-flight no longer loses the batch; npm 0.1.28 remains published and is superseded |
+| `@trackmcp/sdk` | `0.1.30` | release candidate: the in-flight batch is persisted on exit, so a process that ends mid-flight no longer loses the batch; npm 0.1.28 remains published and is superseded |
 | `@trackmcp/cli` | `0.1.17` | release candidate for the resumed train: the proxy argv fix, so the wrapper no longer re-parses flags it should pass through, and the `trackmcp-cli` User-Agent; npm 0.1.15 remains published and is superseded |
-| `trackmcp` | `0.1.21` | release candidate: the spool recovery fix, so a client constructed later in the same process no longer recovers and re-emits another client's queued events; PyPI still serves `0.1.20` |
+| `trackmcp` | `0.1.22` | release candidate: the spool recovery fix, so a client constructed later in the same process no longer recovers and re-emits another client's queued events; PyPI still serves `0.1.20` |
 
 ## 2026-10-30 — CLI entrypoint patch published
 

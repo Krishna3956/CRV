@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - the next release is 0.2.0
+## 0.1.22
 
 ### Telemetry now leaves on a short timer instead of on exit
 

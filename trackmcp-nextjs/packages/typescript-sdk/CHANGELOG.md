@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased - the next release is 0.2.0
+## 0.1.30
 
 ### Telemetry now leaves on a short timer instead of on exit
 
 The default `flushIntervalMs` is 250ms, down from 5000. A queue that reaches
 `maxBatchSize` also flushes immediately rather than waiting out the interval.
 
-Why this is a breaking-ish default change: an MCP server is usually a child
+This is a patch rather than a breaking change because the old default did not work as documented: an MCP server is usually a child
 process, and the host that spawned it exits and kills the child when its own
 work ends. With a five-second interval, a short script - exactly the example in
 the docs - finished before its first flush, and its events were only written to
