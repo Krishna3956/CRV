@@ -1305,6 +1305,15 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
   const correlationQuality: CorrelationQuality = correlationQualityForEvents(events);
   const handleSources = [...new Set(events.map((event) => event.correlation_handle_source).filter((source): source is TrackMCPCorrelationHandleSource => Boolean(source)))];
   const correlationHandleSource: TrackMCPCorrelationHandleSource | null = handleSources.length === 1 ? handleSources[0] : handleSources.length === 0 ? "missing" : null;
+  /* The helper under "features used per account group" read "0 capabilities
+     observed" beside a correct number: it counted the name-based catalog_tools
+     projection, which is empty by construction because snapshots store hashes,
+     never names. The newest tools snapshot row is the advertised count.
+     tool_adoption.advertised and funnel.discovered_tools still read the
+     projection: changing those moves the breadth ratio, which is a separate
+     decision. */
+  const newestToolsSnapshot = catalogVersions.find((version) => version.catalog_kind === "tools" && typeof version.item_count === "number");
+  const advertisedTools = newestToolsSnapshot && typeof newestToolsSnapshot.item_count === "number" ? newestToolsSnapshot.item_count : catalog.size;
   const responseBody: Record<string, unknown> = { range_days: days, total_events: events.length, protocol_events: protocols.length, catalog_events: catalogs,
     protocol_versions: protocolVersions.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
     services: services.slice(0, MAX_PUBLIC_DIMENSION_ITEMS),
@@ -1376,7 +1385,14 @@ export function createAnalyticsHandler(getAdmin: typeof getSupabaseAdmin = getSu
       previous_period_calls: previousPeriodCalls,
       overall_error_rate: calls.length ? calls.filter(failed).length / calls.length : null,
       avg_tools_used_per_account: averageToolsUsed,
-      advertised_tools: catalog.size,
+      /* The name-based catalog_tools projection is empty by construction -
+         snapshots store hashes, never names - so the helper under this KPI read
+         "0 capabilities observed" beside a number that was correct. Read the
+         newest tools snapshot row instead, and fall back to the projection only
+         when no snapshot row exists. tool_adoption.advertised and
+         funnel.discovered_tools still read the projection: changing those moves
+         the breadth ratio, which is a different decision. */
+      advertised_tools: advertisedTools,
       adoption_distribution: Object.entries(adoptionBuckets).map(([bucket, accounts]) => ({ bucket: bucket as keyof typeof adoptionBuckets, accounts })),
       trend: capabilityTrend,
       reliability: capabilityReliability,
