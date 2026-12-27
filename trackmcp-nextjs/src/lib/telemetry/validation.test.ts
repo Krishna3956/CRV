@@ -230,3 +230,13 @@ test("a payload missing several required fields reports all of them in one resul
   assert.match(result.reason, /event_id/);
   assert.match(result.reason, /started_at/);
 });
+
+test("understands the legacy resources/templates kind instead of rejecting it", () => {
+  const legacy = normalizeTrackMCPEvent(baseEvent({ event_type: "catalog", mcp_method: "resources/templates/list", catalog_kind: "resources/templates", catalog_item_count: 1, catalog_item_name_hashes: ["a".repeat(64)] }));
+  assert.equal(legacy.ok, true);
+  if (legacy.ok) assert.equal(legacy.event.catalog_kind, "resource_templates");
+  const current = normalizeTrackMCPEvent(baseEvent({ event_type: "catalog", mcp_method: "resources/templates/list", catalog_kind: "resource_templates", catalog_item_count: 1 }));
+  assert.equal(current.ok, true);
+  if (current.ok) assert.equal(current.event.catalog_kind, "resource_templates");
+  assert.equal(normalizeTrackMCPEvent(baseEvent({ event_type: "catalog", catalog_kind: "resources/other" })).ok, false);
+});
