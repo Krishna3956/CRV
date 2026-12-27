@@ -343,6 +343,13 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
           const persisted = await admin.from("trackmcp_catalog_versions").upsert(plan.inserts, { onConflict: "workspace_id,server_id,environment_id,transport,catalog_kind,snapshot_hash", ignoreDuplicates: true });
           if (persisted.error) return retryable(persisted.error, "catalog_upsert", signal?.aborted ?? false);
         }
+        /* Known consequence, on purpose: a bumped row moves later in time, so a
+           row that was superseded by it can carry a previous_snapshot_id that
+           points at a row newer than itself. Anything that renders history from
+           this table must order by discovered_at and must not follow
+           previous_snapshot_id expecting a monotonic chain. Rewriting the chain
+           to stay ordered is a separate change; this one only restores which
+           row is current. */
         for (const bump of plan.bumps) {
           const bumped = await admin.from("trackmcp_catalog_versions").update({ discovered_at: bump.discovered_at }).eq("workspace_id", job.workspace_id).eq("id", bump.id);
           if (bumped.error) return retryable(bumped.error, "catalog_recency", signal?.aborted ?? false);
