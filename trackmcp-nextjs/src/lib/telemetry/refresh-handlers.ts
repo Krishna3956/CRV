@@ -80,7 +80,20 @@ async function readProjectionEvents(admin: RefreshAdmin, job: { workspace_id: st
     : result;
 }
 
-function retryable(error: unknown) {
+/* The job row keeps only a coarse label and the batch summary keeps only that
+   label too, so a handler that fails had no diagnosable trace anywhere. This
+   writes the actual provider error once per failure, sanitized the same way the
+   worker boundary sanitizes it: no URLs, no credentials, one line. */
+function sanitizeDiagnostic(value: string): string {
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/(?:bearer\s+|api[_-]?key\s*[:=]\s*|secret\s*[:=]\s*|token\s*[:=]\s*)\S+/gi, "[redacted]")
+    .replace(/tmcp_[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .slice(0, 300);
+}
+
+function retryable(error: unknown, step = "unknown", aborted = false) {
   const message = error instanceof Error
     ? error.message
     : typeof error === "string"
@@ -96,6 +109,18 @@ function retryable(error: unknown) {
         : "refresh handler failed";
   const structured = error && typeof error === "object" ? error as Record<string, unknown> : {};
   const databaseCode = typeof structured.code === "string" ? structured.code.toUpperCase() : "";
+  console.warn(
+    "TrackMCP refresh handler error",
+    JSON.stringify({
+      step,
+      aborted,
+      name: error instanceof Error ? error.name : null,
+      code: databaseCode || null,
+      message: sanitizeDiagnostic(message),
+      details: sanitizeDiagnostic(typeof structured.details === "string" ? structured.details : ""),
+      hint: sanitizeDiagnostic(typeof structured.hint === "string" ? structured.hint : ""),
+    }),
+  );
   const lowerMessage = message.toLowerCase();
   // Keep worker diagnostics useful without persisting provider SQL, table
   // names, URLs, or credentials. These categories are intentionally coarse
@@ -209,7 +234,7 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
       try {
         const query = applyJobWindow(admin.from("trackmcp_events").select("server_id,environment_id,service,environment,session_id,transport,protocol_version,catalog_kind,catalog_item_count,catalog_item_name_hashes,catalog_item_uri_hashes,started_at").eq("workspace_id", job.workspace_id), job, "started_at");
         const result = await query.order("started_at", { ascending: false }).limit(MAX_ROWS);
-        if (result.error) return retryable(result.error);
+        if (result.error) return retryable(result.error, "observations_query", signal?.aborted ?? false);
         const observations = (result.data || []) as CatalogObservationRow[];
         // The SDK sends the service and environment it runs in but no server
         // id. Without one every observation was dropped and the job still
@@ -235,18 +260,18 @@ export function createRefreshJobHandlers(admin: RefreshAdmin, options: RefreshHa
           };
         });
         const registry = await ensureCatalogServerRegistryRows(admin, job.workspace_id, derived.map((entry) => entry.serverId));
-        if (registry.error) return retryable(registry.error);
+        if (registry.error) return retryable(registry.error, "server_registry", signal?.aborted ?? false);
         const registered = await ensureCatalogEnvironmentRows(admin, derived.filter((entry) => entry.serverId && entry.environmentName).map((entry) => ({ serverId: entry.serverId, name: entry.environmentName })));
-        if (registered.error) return retryable(registered.error);
+        if (registered.error) return retryable(registered.error, "environment_registry", signal?.aborted ?? false);
         const ownedObservations = derived.filter((entry) => registry.owned.has(entry.serverId)).map((entry) => entry.observation);
         const existing = await admin.from("trackmcp_catalog_versions").select("id,server_id,environment_id,transport,catalog_kind,item_count,item_name_hashes,item_uri_hashes,snapshot_hash,complete,truncated,discovered_at").eq("workspace_id", job.workspace_id).order("discovered_at", { ascending: false }).limit(MAX_ROWS);
-        if (existing.error) return retryable(existing.error);
+        if (existing.error) return retryable(existing.error, "existing_versions", signal?.aborted ?? false);
         const writes = buildCatalogVersionWrites(job.workspace_id, ownedObservations, (existing.data || []) as ExistingCatalogVersion[]);
         if (!writes.length) return { outcome: "succeeded" as const };
         const persisted = await admin.from("trackmcp_catalog_versions").upsert(writes, { onConflict: "workspace_id,server_id,environment_id,transport,catalog_kind,snapshot_hash", ignoreDuplicates: true });
-        return persisted.error ? retryable(persisted.error) : { outcome: "succeeded" as const };
+        return persisted.error ? retryable(persisted.error, "catalog_upsert", signal?.aborted ?? false) : { outcome: "succeeded" as const };
       } catch (error) {
-        return retryable(error);
+        return retryable(error, "unexpected", signal?.aborted ?? false);
       }
     },
     async catalog_entity_recompute({ job, signal }) {
