@@ -50,13 +50,6 @@ export declare class TrackMCPClientAdapter {
     wrapTransport<T extends Transport>(transport: T): T;
     flush(): Promise<void>;
     getDiagnostics(): {
-        lifecycle_generation: number;
-        pending_request_count: number;
-        repeat_group_count: number;
-        malformedMessages: number;
-        unmatchedMessages: number;
-        duplicateMessages: number;
-        expiredMessages: number;
         droppedEvents: number;
         hookErrors: number;
         privacyErrors: number;
@@ -64,6 +57,13 @@ export declare class TrackMCPClientAdapter {
         spooledEvents: number;
         queuedEvents: number;
         queuedBytes: number;
+        malformedMessages: number;
+        unmatchedMessages: number;
+        duplicateMessages: number;
+        expiredMessages: number;
+        lifecycle_generation: number;
+        pending_request_count: number;
+        repeat_group_count: number;
     };
     private observeOutgoing;
     private observeIncoming;

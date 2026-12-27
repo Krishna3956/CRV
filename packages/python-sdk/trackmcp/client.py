@@ -127,7 +127,11 @@ class TrackMCPOptions:
     sdk_version: Optional[str] = None
     deployment_id: Optional[str] = None
     server_id: Optional[str] = None
-    flush_interval_ms: int = 5000
+    # Delivery is time-based first: a few hundred milliseconds is invisible in a
+    # session and short enough that a short-lived script still delivers before
+    # it ends. A five-second interval let a CLI run finish first, and the exit
+    # hook is no help when the host kills the process.
+    flush_interval_ms: int = 250
     max_batch_size: int = DEFAULT_MAX_BATCH_SIZE
     max_queue_events: int = DEFAULT_MAX_QUEUE_EVENTS
     max_queue_bytes: int = DEFAULT_MAX_QUEUE_BYTES
