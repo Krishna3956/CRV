@@ -15,6 +15,7 @@
     "test:cloudflare-purge": "node --test scripts/cloudflare-purge.contract.test.mjs",
     "test:markdown-blocks": "node --experimental-strip-types --test src/lib/repository/markdown-blocks.test.ts",
     "test:blocked": "node --experimental-strip-types --test src/lib/repository/blocked.test.ts",
+    "test:tool-slug-param": "node --experimental-strip-types --test src/lib/repository/tool-slug-param.test.ts",
     "test:graceful-drain": "node --test scripts/graceful-drain.contract.test.mjs",
     "test:metric-contract": "node --experimental-strip-types --test src/lib/telemetry/metric-definitions.test.ts",
     "test:semantic-contract": "node --experimental-strip-types --test src/lib/telemetry/semantic.test.ts",

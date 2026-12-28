@@ -9,6 +9,7 @@ import { MarkdownRenderer } from "@/components/repository/MarkdownRenderer";
 import { ToolCard } from "@/components/repository/ToolCard";
 import { getToolByName, getReadme, getTopTools, relatedTools } from "@/lib/repository/queries";
 import { ownerFromUrl, repoPathFromUrl, toolSlug } from "@/lib/repository/types";
+import { cleanToolSlugParam } from "@/lib/repository/tool-slug-param";
 import { extractHeadings, shouldShowToc, generateTocSchema } from "@/lib/repository/toc";
 import { TableOfContents } from "@/components/repository/TableOfContents";
 import { metaDescription, pageMeta, serializeJsonLd } from "@/lib/seo";
@@ -48,7 +49,8 @@ export async function generateMetadata({
 }: {
   params: Promise<{ name: string }>;
 }): Promise<Metadata> {
-  const { name } = await params;
+  const { name: rawName } = await params;
+  const name = cleanToolSlugParam(rawName);
   const tool = await getToolByName(name);
   if (!tool) {
     return pageMeta({
@@ -91,7 +93,12 @@ export async function generateMetadata({
 }
 
 export default async function ToolPage({ params }: { params: Promise<{ name: string }> }) {
-  const { name } = await params;
+  const { name: rawName } = await params;
+  // A link pasted into prose arrives with the sentence's punctuation attached.
+  // Send it to the clean URL so the visitor gets the listing and the canonical
+  // address is the one that sticks.
+  const name = cleanToolSlugParam(rawName);
+  if (name !== rawName) permanentRedirect(`/tool/${encodeURIComponent(name)}`);
   traceTool("tool-entry", { slug: name });
   const tool = await getToolByName(name);
   if (!tool) notFound();
