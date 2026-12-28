@@ -78,3 +78,29 @@ test("the start script runs the draining wrapper", () => {
   assert.match(wrapper, /process\.on\("SIGTERM"/);
   assert.match(wrapper, /captureServer\(http\)/);
 });
+
+/* A wrapper that nothing runs is a wrapper that does nothing. The container
+   started server.js directly, so the drain shipped inert while this suite was
+   green - the tests proved the wrapper worked, not that anything ran it. Pin
+   the production start path itself. */
+test("the container starts the drained wrapper, not server.js directly", () => {
+  const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  const cmdLine = dockerfile.split("\n").find((line) => line.startsWith("CMD "));
+  assert.ok(cmdLine, "the Dockerfile has a CMD");
+  assert.match(cmdLine, /scripts\/start-standalone-drained\.mjs/, "the CMD runs the drained wrapper");
+  assert.doesNotMatch(cmdLine, /--import \.\/request-log\.mjs server\.js"/, "the CMD does not run server.js directly");
+  /* The flags the crash reports depend on. */
+  assert.match(cmdLine, /--report-on-fatalerror/);
+  assert.match(cmdLine, /--report-directory=\/tmp\/reports/);
+  assert.match(cmdLine, /--import \.\/request-log\.mjs/);
+  /* And the files the CMD names are in the image. */
+  assert.match(dockerfile, /COPY --from=builder \/app\/scripts\/start-standalone-drained\.mjs/);
+  assert.match(dockerfile, /COPY --from=builder \/app\/scripts\/lib\/graceful-drain\.mjs/);
+});
+
+test("the wrapper finds the server in both layouts", () => {
+  const source = readFileSync(new URL("./start-standalone-drained.mjs", import.meta.url), "utf8");
+  /* .next/standalone/server.js for a local run, ./server.js in the container. */
+  assert.match(source, /distDir, "standalone", "server\.js"/);
+  assert.match(source, /path\.resolve\(process\.cwd\(\), "server\.js"\)/);
+});
