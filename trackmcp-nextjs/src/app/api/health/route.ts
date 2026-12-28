@@ -4,9 +4,6 @@ import { profilerState, recordRoute, routeCounts, routeMemoryGrowth } from "../.
 import { getHeapSpaceStatistics, getHeapStatistics } from "node:v8";
 import { NextResponse } from "next/server.js";
 
-/* Deploy marker: this comment exists only to move a file under src/ so the
-   deploy workflow runs, which replaces instances running the drained wrapper.
-   Remove it after the drain is proven in production. */
 /**
  * Public, credential-free runtime identity and process diagnostics.
  *
