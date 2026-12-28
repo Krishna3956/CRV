@@ -39,4 +39,16 @@ export const editorial2026Enrichment: Record<string, Enrichment> = {
       note("Read the refusal twice", "The transport sees a status code. The model sees text. A limit that only the transport can see will be retried until something breaks.", 26),
     ],
   },
+  "mcp-tool-results-too-large": {
+    art: "result-size",
+    takeaways: [
+      "The specification sets no size ceiling for a tool result, so the real limit is enforced by the host's context budget, the transport, or the model's attention.",
+      "Silent truncation is the dangerous case: the model cannot tell an incomplete answer from a complete one, so the server has to say what was cut.",
+      "A cursor, a resource link, or a follow-up tool is worth more than a bigger limit, because it keeps the payload addressable without spending context.",
+    ],
+    inserts: [
+      fig("result-size", "A result that overflows the context box does not fail cleanly: it either gets cut by the host or crowds out the rest of the task.", 7),
+      note("Say what was cut", "Total, returned, and what to call next. Three fields turn a silent truncation into a result the agent can act on.", 16),
+    ],
+  },
 };
