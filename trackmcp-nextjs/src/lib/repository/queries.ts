@@ -433,7 +433,7 @@ const getCachedSitemapCatalog = unstable_cache(
     const supabase = getSupabase();
     if (!supabase) return null;
 
-    const rows: { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null }[] = [];
+    const rows: { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null; status: string | null }[] = [];
     const maxRows = 50_000;
     const batchSize = TOOL_QUERY_BATCH_SIZE;
     const concurrency = 6;
@@ -448,7 +448,7 @@ const getCachedSitemapCatalog = unstable_cache(
         const cursor = start;
         return supabase
         .from("mcp_tools")
-        .select("id, repo_name, github_url, description, last_updated")
+        .select("id, repo_name, github_url, description, last_updated, status")
         .in("status", ["approved", "pending"])
         .order("stars", { ascending: false, nullsFirst: false })
         .order("id", { ascending: true })
