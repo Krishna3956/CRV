@@ -113,3 +113,15 @@ test("the image build keeps the wrapper the CMD runs", () => {
   assert.match(ignore, /^!scripts\/start-standalone-drained\.mjs$/m);
   assert.match(ignore, /^!scripts\/lib\/graceful-drain\.mjs$/m);
 });
+
+test("the container entrypoint execs the wrapper so it owns PID 1", () => {
+  /* sh -c makes sh PID 1 and sh does not forward SIGTERM to its child, so the
+     drain never ran in production while this suite was green. exec is the whole
+     difference between a wrapper that drains and one that is killed with the
+     shell. */
+  const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  const cmdLine = dockerfile.split("\n").find((line) => line.startsWith("CMD "));
+  assert.ok(cmdLine, "the Dockerfile has a CMD");
+  assert.match(cmdLine, / exec node /, "the CMD execs node so it is PID 1");
+  assert.match(cmdLine, /scripts\/start-standalone-drained\.mjs/);
+});

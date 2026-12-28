@@ -86,4 +86,8 @@ EXPOSE 8080
 # The drain wrapper, not server.js directly: it captures the http server and
 # drains in-flight requests on SIGTERM. --report-on-fatalerror, the report
 # directory and the request log stay, because the V8 crash reports depend on them.
-CMD ["sh", "-c", "mkdir -p /tmp/reports && HOSTNAME=0.0.0.0 PORT=${PORT:-8080} node --report-on-fatalerror --report-directory=/tmp/reports --import ./request-log.mjs scripts/start-standalone-drained.mjs"]
+# `exec` matters: the shell form makes sh PID 1, and sh does not forward SIGTERM
+# to its child, so the drain never saw the signal - a deploy replaced instances
+# running this wrapper and the log carried no [drain] line at all. With exec,
+# node is PID 1 and receives the platform's SIGTERM itself.
+CMD ["sh", "-c", "mkdir -p /tmp/reports && HOSTNAME=0.0.0.0 PORT=${PORT:-8080} exec node --report-on-fatalerror --report-directory=/tmp/reports --import ./request-log.mjs scripts/start-standalone-drained.mjs"]
