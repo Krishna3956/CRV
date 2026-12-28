@@ -77,6 +77,7 @@ export type ArtKey =
   | "analytics-architecture-detail"
   | "client-split"
   | "rate-budget"
+  | "result-size"
   | "default";
 
 const C = {
@@ -977,6 +978,32 @@ function RateBudget() {
   );
 }
 
+function ResultSize() {
+  return (
+    <>
+      <Bg />
+      <rect x="44" y="52" width="212" height="136" rx="12" fill={C.white} stroke={C.line} strokeWidth="1.5" strokeDasharray="5 5" />
+      <text x="60" y="74" fontFamily="system-ui" fontSize="11" fill={C.muted}>context window</text>
+      <rect x="60" y="86" width="180" height="120" rx="8" fill={C.redSoft} stroke={C.red} strokeWidth="1.5" />
+      <text x="72" y="106" fontFamily="monospace" fontSize="10" fill={C.red}>tool result</text>
+      <rect x="72" y="114" width="156" height="6" rx="3" fill={C.red} opacity="0.35" />
+      <rect x="72" y="126" width="140" height="6" rx="3" fill={C.red} opacity="0.35" />
+      <rect x="72" y="138" width="150" height="6" rx="3" fill={C.red} opacity="0.35" />
+      <rect x="72" y="150" width="120" height="6" rx="3" fill={C.red} opacity="0.35" />
+      <rect x="286" y="60" width="158" height="52" rx="10" fill={C.white} stroke={C.brand} strokeWidth="1.5" />
+      <text x="300" y="80" fontFamily="monospace" fontSize="10" fill={C.ink}>20 of 1,842</text>
+      <text x="300" y="98" fontFamily="monospace" fontSize="10" fill={C.brandStrong}>cursor: next</text>
+      <rect x="286" y="126" width="158" height="42" rx="10" fill={C.paper} stroke={C.line} strokeWidth="1.5" />
+      <text x="300" y="144" fontFamily="monospace" fontSize="10" fill={C.muted}>resource_link</text>
+      <text x="300" y="158" fontFamily="monospace" fontSize="9" fill={C.faint}>file:///export.csv</text>
+      <path d="M258 92 H280" stroke={C.brand} strokeWidth="2" />
+      <path d="M280 92 l-7 -4 v8 z" fill={C.brand} />
+      <path d="M258 148 H280" stroke={C.faint} strokeWidth="2" strokeDasharray="4 4" />
+      <path d="M280 148 l-7 -4 v8 z" fill={C.faint} />
+    </>
+  );
+}
+
 function Default() {
   return (
     <>
@@ -1002,6 +1029,7 @@ const SCENES: Record<ArtKey, () => React.ReactElement> = {
   clients: Clients,
   "client-split": ClientSplit,
   "rate-budget": RateBudget,
+  "result-size": ResultSize,
   latency: Latency,
   schema: Schema,
   layers: Layers,
