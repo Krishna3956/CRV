@@ -11,13 +11,27 @@ import { createRequire } from "node:module";
 import { access } from "node:fs/promises";
 import path from "node:path";
 import { writeSync } from "node:fs";
-import nextEnv from "@next/env";
 import { captureServer, installGracefulDrain } from "./lib/graceful-drain.mjs";
 
-const { loadEnvConfig } = nextEnv;
-
+/* Two layouts, one wrapper. A local `next start` keeps the server under
+   .next/standalone; the container copies that directory to the working
+   directory, so the server sits at ./server.js. Look for both rather than
+   assuming one - getting this wrong exits 1 and the container never serves. */
 const distDir = process.env.NEXT_DIST_DIR || ".next";
-const serverPath = path.resolve(process.cwd(), distDir, "standalone", "server.js");
+const serverCandidates = [
+  path.resolve(process.cwd(), distDir, "standalone", "server.js"),
+  path.resolve(process.cwd(), "server.js"),
+];
+let serverPath = null;
+for (const candidate of serverCandidates) {
+  try {
+    await access(candidate);
+    serverPath = candidate;
+    break;
+  } catch {
+    // try the next layout
+  }
+}
 const drainTimeoutMs = Number.parseInt(process.env.TRACKMCP_DRAIN_TIMEOUT_MS || "", 10) || 20_000;
 
 // writeSync, not console.log: a buffered line does not reach the platform log
@@ -30,13 +44,19 @@ const log = (message) => {
   }
 };
 
-loadEnvConfig(process.cwd());
-
-try {
-  await access(serverPath);
-} catch {
-  console.error(`Standalone server not found at ${serverPath}. Run npm run build first.`);
+if (!serverPath) {
+  console.error(`Standalone server not found at any of: ${serverCandidates.join(", ")}. Run npm run build first.`);
   process.exit(1);
+}
+
+/* @next/env loads .env files for local runs. The container gets its environment
+   from the platform, and @next/env is not guaranteed inside the standalone
+   bundle, so a missing module must not stop the server from starting. */
+try {
+  const nextEnv = await import("@next/env");
+  nextEnv.default?.loadEnvConfig?.(process.cwd());
+} catch {
+  // no .env loading available; the environment is already set
 }
 
 process.env.HOSTNAME = process.env.HOSTNAME || "0.0.0.0";

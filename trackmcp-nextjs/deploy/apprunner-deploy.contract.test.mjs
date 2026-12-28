@@ -7,15 +7,16 @@ const template = await readFile(new URL("./env.deploy.template", import.meta.url
 const readme = await readFile(new URL("./README.md", import.meta.url), "utf8");
 const dockerfile = await readFile(new URL("../Dockerfile", import.meta.url), "utf8");
 
-test("deployment guide names the standalone server the container actually runs", () => {
-  // The container runs the standalone server. A preload may sit in front of it
-  // (`node --import ./request-log.mjs server.js`) because the request log has to
-  // see /api/** traffic the proxy matcher never reaches, but the entry point
-  // must still be server.js.
-  // Flags may sit in any order in front of the entry point (the crash report
-  // flag is one), but server.js must still be what the container runs.
-  assert.match(dockerfile, /node (?:\S+ )*server\.js/);
+test("deployment guide names the entry point the container actually runs", () => {
+  // The container runs the drain wrapper, which starts the standalone server and
+  // drains in-flight requests on SIGTERM. The request log still preloads in
+  // front of it (`node --import ./request-log.mjs scripts/start-standalone-drained.mjs`)
+  // because it has to see /api/** traffic the proxy matcher never reaches, and
+  // the crash-report flag stays. A wrapper nothing runs is a wrapper that does
+  // nothing, so this pins the entry point itself rather than the server behind it.
+  assert.match(dockerfile, /node (?:\S+ )*scripts\/start-standalone-drained\.mjs/);
   assert.match(dockerfile, /--report-on-fatalerror/);
+  assert.match(dockerfile, /--import \.\/request-log\.mjs/);
   assert.match(dockerfile, /ENV TRACKMCP_ENABLE_REFRESH_JOBS=true/);
   assert.match(readme, /standalone `server\.js`/);
   assert.doesNotMatch(readme, /standard `next start` server/);

@@ -7,7 +7,9 @@ This ships the app as a container (Next.js standalone server) to **AWS App Runne
 Next.js 16 is very new; the OpenNext and Amplify SSR adapters often lag new Next
 versions. The image runs Next's generated standalone `server.js`, so middleware,
 dynamic OG images, ISR, and the React Compiler run in the same production shape
-that App Runner starts.
+that App Runner starts. The container's entry point is `scripts/start-standalone-drained.mjs`,
+which starts that server and drains in-flight requests on SIGTERM instead of
+dropping them when App Runner replaces an instance.
 
 ---
 

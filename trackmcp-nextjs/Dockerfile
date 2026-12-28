@@ -66,6 +66,11 @@ COPY --from=builder /app/public ./public
 # memory it allocated. The Next proxy matcher never sees /api/**, so this runs
 # one layer lower, at the http server.
 COPY --from=builder /app/request-log.mjs ./request-log.mjs
+# The SIGTERM drain wrapper. Without these two files in the image the CMD below
+# cannot start the server at all, so they are copied before the CMD that names
+# them and the contract test asserts both.
+COPY --from=builder /app/scripts/start-standalone-drained.mjs ./scripts/start-standalone-drained.mjs
+COPY --from=builder /app/scripts/lib/graceful-drain.mjs ./scripts/lib/graceful-drain.mjs
 
 # Next.js ISR writes its prerender cache and segment data under .next at runtime.
 # The standalone output is copied as root, so the non-root runtime user cannot
@@ -78,4 +83,7 @@ EXPOSE 8080
 # Force bind to 0.0.0.0: container runtimes auto-set HOSTNAME to the container's
 # own hostname, which would override the ENV above and make Next bind the wrong
 # interface (App Runner health checks then fail). Setting it inline wins.
-CMD ["sh", "-c", "mkdir -p /tmp/reports && HOSTNAME=0.0.0.0 PORT=${PORT:-8080} node --report-on-fatalerror --report-directory=/tmp/reports --import ./request-log.mjs server.js"]
+# The drain wrapper, not server.js directly: it captures the http server and
+# drains in-flight requests on SIGTERM. --report-on-fatalerror, the report
+# directory and the request log stay, because the V8 crash reports depend on them.
+CMD ["sh", "-c", "mkdir -p /tmp/reports && HOSTNAME=0.0.0.0 PORT=${PORT:-8080} node --report-on-fatalerror --report-directory=/tmp/reports --import ./request-log.mjs scripts/start-standalone-drained.mjs"]
