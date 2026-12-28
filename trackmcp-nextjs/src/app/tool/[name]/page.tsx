@@ -95,10 +95,13 @@ export async function generateMetadata({
 export default async function ToolPage({ params }: { params: Promise<{ name: string }> }) {
   const { name: rawName } = await params;
   // A link pasted into prose arrives with the sentence's punctuation attached.
-  // Send it to the clean URL so the visitor gets the listing and the canonical
-  // address is the one that sticks.
+  // Serve the listing in place rather than redirecting: the redirect was the
+  // first attempt and it is fragile here - this route is force-static, and a
+  // slug that needs both this correction and the canonical-slug redirect below
+  // produced two Location headers that came out as one malformed value. Serving
+  // is one render, no Location to be rewritten, and the canonical link in the
+  // metadata still points at the clean address.
   const name = cleanToolSlugParam(rawName);
-  if (name !== rawName) permanentRedirect(`/tool/${encodeURIComponent(name)}`);
   traceTool("tool-entry", { slug: name });
   const tool = await getToolByName(name);
   if (!tool) notFound();

@@ -42,7 +42,8 @@ test("a slug is never reduced to nothing", () => {
 test("the tool route cleans the parameter before it looks anything up", () => {
   const page = readFileSync(new URL("../../app/tool/[name]/page.tsx", import.meta.url), "utf8");
   assert.match(page, /const name = cleanToolSlugParam\(rawName\)/);
-  assert.match(page, /if \(name !== rawName\) permanentRedirect/);
+  // Serve, do not redirect: a redirect here produced a doubled Location.
+  assert.equal(/if \(name !== rawName\) permanentRedirect/.test(page), false);
   // Both the page and its metadata have to see the cleaned value, or a link
   // with a bracket renders a page but ships a 404 title.
   assert.equal((page.match(/cleanToolSlugParam\(rawName\)/g) || []).length, 2);
