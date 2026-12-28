@@ -104,3 +104,12 @@ test("the wrapper finds the server in both layouts", () => {
   assert.match(source, /distDir, "standalone", "server\.js"/);
   assert.match(source, /path\.resolve\(process\.cwd\(\), "server\.js"\)/);
 });
+
+test("the image build keeps the wrapper the CMD runs", () => {
+  /* .dockerignore excludes scripts/, so the two files the CMD needs have to be
+     re-included or the image build fails before the container ever starts. */
+  const ignore = readFileSync(new URL("../.dockerignore", import.meta.url), "utf8");
+  assert.match(ignore, /^scripts$/m);
+  assert.match(ignore, /^!scripts\/start-standalone-drained\.mjs$/m);
+  assert.match(ignore, /^!scripts\/lib\/graceful-drain\.mjs$/m);
+});
