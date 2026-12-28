@@ -44,7 +44,18 @@ const LIST = [
 
 export const BLOCKED_REPOS = new Set(LIST.map((n) => n.toLowerCase()));
 
-export function isBlocked(repoName: string | null | undefined): boolean {
+/* A repository name is not unique across owners. "mcp-server" is on the list
+   above because one repository with that name was dead, and it is also the name
+   of repositories people submit in good faith - bitpont/mcp-server on 27 Dec
+   was accepted, confirmed to the submitter as live, and then filtered out of
+   every view, because the name matched. A submission is checked against GitHub
+   before it is stored, so a pending row has already been proven to exist:
+   nothing that was just accepted may be hidden by a name match. */
+export function isBlocked(
+  repoName: string | null | undefined,
+  options: { status?: string | null } = {},
+): boolean {
   if (!repoName) return false;
+  if (options.status === "pending") return false;
   return BLOCKED_REPOS.has(repoName.toLowerCase());
 }

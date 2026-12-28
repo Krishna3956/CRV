@@ -7,7 +7,7 @@ import { unstable_cache, unstable_noStore } from "next/cache";
 
 /* Drop repos that are blocked from the directory (404/invalid/banned). */
 function keep(tools: McpTool[]): McpTool[] {
-  return tools.filter((t) => !isBlocked(t.repo_name));
+  return tools.filter((t) => !isBlocked(t.repo_name, { status: t.status }));
 }
 
 function withDisplayCategory(tool: McpTool): McpTool {
@@ -49,7 +49,7 @@ const getCachedCatalogSummary = unstable_cache(
     for (let offset = 0; offset < maxRows; offset += batch) {
       const { data, error } = await supabase
         .from("mcp_tools")
-        .select("id, category, repo_name, github_url, description, topics, language")
+        .select("id, category, repo_name, github_url, description, topics, language, status")
         .in("status", ["approved", "pending"])
         .order("stars", { ascending: false, nullsFirst: false })
         .order("id", { ascending: true })
@@ -64,8 +64,9 @@ const getCachedCatalogSummary = unstable_cache(
         description: string | null;
         topics: string[] | null;
         language: string | null;
+        status: string | null;
       }[]) {
-        if (!row.repo_name || isBlocked(row.repo_name)) continue;
+        if (!row.repo_name || isBlocked(row.repo_name, { status: row.status })) continue;
         const slug = toolSlug(row.github_url, row.repo_name);
         if (seen.has(slug)) continue;
         seen.add(slug);
@@ -204,7 +205,7 @@ const getCachedToolRow = unstable_cache(
         .limit(1)
         .maybeSingle();
       if (result.error) throw new Error("repository tool lookup failed");
-      if (result.data && !isBlocked((result.data as McpTool).repo_name)) return result.data as McpTool;
+      if (result.data && !isBlocked((result.data as McpTool).repo_name, { status: (result.data as McpTool).status })) return result.data as McpTool;
     }
 
     // Legacy and short links: /tool/<repo_name> resolves to the row, and the
@@ -221,7 +222,7 @@ const getCachedToolRow = unstable_cache(
         .limit(1)
         .maybeSingle();
       if (result.error) throw new Error("repository tool lookup failed");
-      if (result.data && !isBlocked((result.data as McpTool).repo_name)) return result.data as McpTool;
+      if (result.data && !isBlocked((result.data as McpTool).repo_name, { status: (result.data as McpTool).status })) return result.data as McpTool;
     }
 
     throw new ToolNotFound(decoded);
@@ -457,7 +458,7 @@ const getCachedSitemapCatalog = unstable_cache(
       let sawRows = false;
       for (const { data, error } of batches) {
         if (error || !data) return null;
-        const batchRows = data as { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null }[];
+        const batchRows = data as { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null; status: string | null }[];
         if (batchRows.length > 0) sawRows = true;
         rows.push(...batchRows);
       }
@@ -467,7 +468,7 @@ const getCachedSitemapCatalog = unstable_cache(
     const seen = new Set<string>();
     const out: SitemapTool[] = [];
     for (const row of rows) {
-      if (!row.repo_name || isBlocked(row.repo_name)) continue;
+      if (!row.repo_name || isBlocked(row.repo_name, { status: row.status })) continue;
       // Filter before deduping: when a repository has more than one row, the
       // described one should decide whether its slug is offered, not whichever
       // row happens to be read first.
@@ -494,7 +495,7 @@ export async function getAllToolNames(max = 50000): Promise<{ name: string; slug
   while (out.length < max) {
     const { data, error } = await supabase
       .from("mcp_tools")
-      .select("id, repo_name, github_url, last_updated")
+      .select("id, repo_name, github_url, last_updated, status")
       .in("status", ["approved", "pending"])
       // Offset pagination is only safe when the ordering is deterministic.
       // `stars` alone has many ties, so use the immutable row id as a stable
@@ -504,8 +505,8 @@ export async function getAllToolNames(max = 50000): Promise<{ name: string; slug
       .order("id", { ascending: true })
       .range(offset, offset + batch - 1);
     if (error || !data || data.length === 0) break;
-    for (const r of data as { repo_name: string | null; github_url: string; last_updated: string | null }[]) {
-      if (r.repo_name && !isBlocked(r.repo_name)) {
+    for (const r of data as { repo_name: string | null; github_url: string; last_updated: string | null; status: string | null }[]) {
+      if (r.repo_name && !isBlocked(r.repo_name, { status: r.status })) {
         const slug = toolSlug(r.github_url, r.repo_name);
         if (!seen.has(slug)) {
           seen.add(slug);
