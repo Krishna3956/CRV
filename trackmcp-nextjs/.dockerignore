@@ -9,6 +9,10 @@ customer-intelligence-slides
 examples
 campaigns/
 scripts
+# The container entry point and its lib, copied into the runner stage. Everything
+# else under scripts stays out of the image.
+!scripts/start-standalone-drained.mjs
+!scripts/lib/graceful-drain.mjs
 supabase
 .data
 *.png
