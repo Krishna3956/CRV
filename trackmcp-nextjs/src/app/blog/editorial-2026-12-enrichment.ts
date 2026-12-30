@@ -51,4 +51,16 @@ export const editorial2026Enrichment: Record<string, Enrichment> = {
       note("Say what was cut", "Total, returned, and what to call next. Three fields turn a silent truncation into a result the agent can act on.", 16),
     ],
   },
+  "mcp-server-on-serverless": {
+    art: "serverless",
+    takeaways: [
+      "The 2026-07-28 revision removed the handshake and the session id, so a function can answer any request without memory of the last one.",
+      "Two things still do not fit: the long-lived subscriptions/listen stream, and work that outlives the request.",
+      "State that used to live in the process has to become an explicit handle, a shared counter, or a job id the caller polls.",
+    ],
+    inserts: [
+      fig("serverless", "Requests can land on any instance now; the listen stream and the long-running job are the two paths that cannot.", 9),
+      note("Check the failure shape", "Cold starts and platform timeouts show up as latency and edge errors, not as tool errors, so a tool-error dashboard will look healthy while users wait.", 21),
+    ],
+  },
 };

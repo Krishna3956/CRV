@@ -78,6 +78,7 @@ export type ArtKey =
   | "client-split"
   | "rate-budget"
   | "result-size"
+  | "serverless"
   | "default";
 
 const C = {
@@ -1004,6 +1005,32 @@ function ResultSize() {
   );
 }
 
+function Serverless() {
+  return (
+    <>
+      <Bg />
+      <text x="44" y="56" fontFamily="system-ui" fontSize="11" fill={C.muted}>request path</text>
+      {[0, 1, 2].map((i) => (
+        <g key={i}>
+          <rect x={44 + i * 68} y="68" width="56" height="40" rx="8" fill={C.white} stroke={C.brand} strokeWidth="1.5" />
+          <text x={72 + i * 68} y="93" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.ink}>fn</text>
+        </g>
+      ))}
+      <path d="M248 88 H286" stroke={C.brand} strokeWidth="2" />
+      <path d="M286 88 l-7 -4 v8 z" fill={C.brand} />
+      <rect x="292" y="64" width="144" height="48" rx="8" fill={C.brandSoft} stroke={C.brand} strokeWidth="1.5" />
+      <text x="364" y="84" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.brandStrong}>tools/call</text>
+      <text x="364" y="100" textAnchor="middle" fontFamily="monospace" fontSize="9" fill={C.brandStrong}>no session state</text>
+      <line x1="44" y1="132" x2="436" y2="132" stroke={C.line} strokeWidth="1.5" strokeDasharray="4 4" />
+      <text x="44" y="158" fontFamily="system-ui" fontSize="11" fill={C.muted}>does not fit</text>
+      <rect x="44" y="170" width="176" height="40" rx="8" fill={C.paper} stroke={C.line} strokeWidth="1.5" strokeDasharray="5 4" />
+      <text x="132" y="194" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.muted}>listen stream</text>
+      <rect x="240" y="170" width="196" height="40" rx="8" fill={C.paper} stroke={C.line} strokeWidth="1.5" strokeDasharray="5 4" />
+      <text x="338" y="194" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.muted}>long job / tasks-get</text>
+    </>
+  );
+}
+
 function Default() {
   return (
     <>
@@ -1030,6 +1057,7 @@ const SCENES: Record<ArtKey, () => React.ReactElement> = {
   "client-split": ClientSplit,
   "rate-budget": RateBudget,
   "result-size": ResultSize,
+  serverless: Serverless,
   latency: Latency,
   schema: Schema,
   layers: Layers,
