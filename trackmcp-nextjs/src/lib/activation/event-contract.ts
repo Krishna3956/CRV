@@ -9,15 +9,14 @@ export const ACTIVATION_EVENT_TYPES = new Set([
   "first_telemetry_seen",
 ]);
 
-export const ACTIVATION_EVENT_SOURCES = new Set([
-  "npm",
-  "sdk_docs",
-  "github",
-  "ai",
-  "direct",
-  "device",
-  "unknown",
-]);
+// The source is the raw utm_source token (or a first-touch fallback such as
+// sdk_docs / github / ai / direct / unknown). It is stored as-is so a new
+// channel never needs a code change, bounded to a short URL-safe token.
+export const ACTIVATION_SOURCE_PATTERN = /^[a-z0-9._-]{1,64}$/;
+
+export function isActivationSource(value: string): boolean {
+  return ACTIVATION_SOURCE_PATTERN.test(value);
+}
 
 export const ACTIVATION_RESULT_CATEGORIES = new Set([
   "event_found",
@@ -65,7 +64,7 @@ export function validateActivationEventBody(body: Record<string, unknown>): Acti
   const eventId = typeof body.event_id === "string" ? body.event_id.trim() : "";
   const eventType = typeof body.event_type === "string" ? body.event_type : "";
   const source = typeof body.source === "string" ? body.source : "unknown";
-  if (!/^[A-Za-z0-9_-]{16,128}$/.test(eventId) || !ACTIVATION_EVENT_TYPES.has(eventType) || !ACTIVATION_EVENT_SOURCES.has(source)) return null;
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(eventId) || !ACTIVATION_EVENT_TYPES.has(eventType) || !isActivationSource(source)) return null;
 
   const workspaceValue = optionalText(body.workspace_id, 64);
   const packageName = optionalText(body.package_name, 128);
