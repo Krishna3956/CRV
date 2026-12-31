@@ -458,7 +458,7 @@ const getCachedSitemapCatalog = unstable_cache(
       let sawRows = false;
       for (const { data, error } of batches) {
         if (error || !data) return null;
-        const batchRows = data as { repo_name: string | null; github_url: string; description: string | null; last_updated: string | null; status: string | null }[];
+        const batchRows = data as { repo_name: string | null; github_url: string; description: string | null; stars: number | null; last_updated: string | null; status: string | null }[];
         if (batchRows.length > 0) sawRows = true;
         rows.push(...batchRows);
       }
