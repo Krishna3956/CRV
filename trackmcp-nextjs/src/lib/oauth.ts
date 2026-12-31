@@ -25,10 +25,21 @@ export function oauthOrigin(request: Request): string {
   return origin;
 }
 
+/* The signing key is its own secret. It used to fall back to the Supabase
+   service role key, which made the database superuser credential the HMAC key
+   for every client id and authorization code: rotating the database key would
+   silently invalidate every registered client, and the same secret that
+   protects the database would be signing public OAuth blobs. Fail closed
+   instead. */
 function secret(): string {
-  const value = process.env.TRACKMCP_OAUTH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!value) throw new Error("OAuth signing is not configured.");
+  const value = process.env.TRACKMCP_OAUTH_SECRET;
+  if (!value) throw new Error("TRACKMCP_OAUTH_SECRET is not configured.");
   return value;
+}
+
+/** Every OAuth route checks this first and answers 503 when it is false. */
+export function oauthConfigured(): boolean {
+  return Boolean(process.env.TRACKMCP_OAUTH_SECRET);
 }
 
 function b64url(input: Buffer | string): string {
