@@ -22,6 +22,12 @@ const DAYS_INPUT = {
 
 const CARD = {
   serverInfo: { name: "TrackMCP", version: "0.1.0" },
+  // Absolute URLs: a client reading this card is not on our origin. 180px is
+  // the generated apple icon and 96px the favicon; there is no 512px mark yet.
+  icons: [
+    { src: "https://trackmcp.com/apple-icon", mimeType: "image/png", sizes: ["180x180"] },
+    { src: "https://trackmcp.com/favicon.png", mimeType: "image/png", sizes: ["96x96"] },
+  ],
   authentication: { required: true, schemes: ["bearer"] },
   tools: [
     {
