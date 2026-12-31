@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
 import {
   describeSubmissionSource,
+  isInternalSubmitterEmail,
   notifyBrevoOwnerSubmission,
   syncBrevoRepositorySubmission,
 } from "@/lib/brevo";
@@ -149,25 +150,36 @@ export async function POST(req: Request) {
   // (direct API submissions) or the request was blocked, rate-limited or
   // cancelled. Both Brevo relays are best-effort: an outage must never undo a
   // saved listing.
-  // Founder notifications are off by default. Every row we create ourselves is
-  // silent, and a human submission no longer mails him either: the listing, the
-  // CRM contact and the attribution record are the record of what arrived.
-  // Set TRACKMCP_FOUNDER_NOTIFY=on to turn the mail back on.
-  if (process.env.TRACKMCP_FOUNDER_NOTIFY === "on") await notifyBrevoOwnerSubmission({
-    githubUrl: url,
-    mcpName: formatMcpName(repoData.name),
-    trackmcpUrl,
-    submitterEmail: email || null,
-    discoverySource: describeSubmissionSource({
-      selfReportedSource: attribution.self_reported_source,
-      selfReportedDetail: attribution.self_reported_detail,
-      utmSource: attribution.utm_source,
-      referrerHostname: attribution.referrer_hostname,
-    }),
-    submittedAt: attribution.submitted_at,
-  });
 
-  if (email) {
+  //
+  // A submission from one of our own addresses is our automation or a test. It
+  // is not news to the owner and it is not a real person waiting on a
+  // confirmation, so neither relay runs and his inbox stays quiet. Every other
+  // address still produces both exactly as before.
+  const internalSubmitter = isInternalSubmitterEmail(email);
+  if (internalSubmitter) {
+    // Logged so the skip is checkable from the app logs rather than inferred
+    // from an inbox.
+    console.info("Internal submitter: owner notification and submitter confirmation skipped", {
+      mcpName: formatMcpName(repoData.name),
+    });
+  } else {
+    await notifyBrevoOwnerSubmission({
+      githubUrl: url,
+      mcpName: formatMcpName(repoData.name),
+      trackmcpUrl,
+      submitterEmail: email || null,
+      discoverySource: describeSubmissionSource({
+        selfReportedSource: attribution.self_reported_source,
+        selfReportedDetail: attribution.self_reported_detail,
+        utmSource: attribution.utm_source,
+        referrerHostname: attribution.referrer_hostname,
+      }),
+      submittedAt: attribution.submitted_at,
+    });
+  }
+
+  if (email && !internalSubmitter) {
     await syncBrevoRepositorySubmission({
       email,
       githubUrl: url,
