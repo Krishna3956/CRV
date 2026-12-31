@@ -455,6 +455,29 @@ jobs:
           rm -f "$RESPONSE"
           echo "Purged the Cloudflare cache for trackmcp.com and www.trackmcp.com."
 
+      - name: Audit runtime safety flags
+        run: |
+          set -euo pipefail
+          # These are non-secret feature flags. Read them from the deployed
+          # App Runner configuration so a successful rollout cannot silently
+          # combine durable derived writes with process-local rate limiting.
+          RUNTIME_FLAGS=$(timeout 30s aws apprunner describe-service \
+            --service-arn "$SERVICE_ARN" --region "$AWS_REGION" \
+            --query 'Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables' \
+            --output json)
+          RATE_LIMIT_MODE=$(printf '%s' "$RUNTIME_FLAGS" | jq -r '.TRACKMCP_RATE_LIMIT_MODE // ""')
+          FACT_WRITES=$(printf '%s' "$RUNTIME_FLAGS" | jq -r '.TRACKMCP_ENABLE_FACT_WRITES // "false"')
+          if [[ "$RATE_LIMIT_MODE" != "" && "$RATE_LIMIT_MODE" != "memory" && "$RATE_LIMIT_MODE" != "supabase" ]]; then
+            echo "::error::Deployed TRACKMCP_RATE_LIMIT_MODE is invalid: $RATE_LIMIT_MODE"
+            exit 1
+          fi
+          if [[ "$FACT_WRITES" == "true" && "$RATE_LIMIT_MODE" != "supabase" ]]; then
+            echo "::error::Deployed fact writes require TRACKMCP_RATE_LIMIT_MODE=supabase."
+            exit 1
+          fi
+          printf '{"rate_limit_mode":"%s","fact_writes":"%s"}\n' "$RATE_LIMIT_MODE" "$FACT_WRITES" > "$RUNNER_TEMP/trackmcp-runtime-flags.json"
+          echo "Runtime flags: rate_limit_mode=$RATE_LIMIT_MODE fact_writes=$FACT_WRITES"
+
       - name: Purge and verify the MCP discovery paths
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -542,29 +565,6 @@ jobs:
           done
           echo "::error::Discovery URLs still serve a stale 404 after 6 purge attempts. A registry or directory verifying these URLs will fail."
           exit 1
-
-      - name: Audit runtime safety flags
-        run: |
-          set -euo pipefail
-          # These are non-secret feature flags. Read them from the deployed
-          # App Runner configuration so a successful rollout cannot silently
-          # combine durable derived writes with process-local rate limiting.
-          RUNTIME_FLAGS=$(timeout 30s aws apprunner describe-service \
-            --service-arn "$SERVICE_ARN" --region "$AWS_REGION" \
-            --query 'Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables' \
-            --output json)
-          RATE_LIMIT_MODE=$(printf '%s' "$RUNTIME_FLAGS" | jq -r '.TRACKMCP_RATE_LIMIT_MODE // ""')
-          FACT_WRITES=$(printf '%s' "$RUNTIME_FLAGS" | jq -r '.TRACKMCP_ENABLE_FACT_WRITES // "false"')
-          if [[ "$RATE_LIMIT_MODE" != "" && "$RATE_LIMIT_MODE" != "memory" && "$RATE_LIMIT_MODE" != "supabase" ]]; then
-            echo "::error::Deployed TRACKMCP_RATE_LIMIT_MODE is invalid: $RATE_LIMIT_MODE"
-            exit 1
-          fi
-          if [[ "$FACT_WRITES" == "true" && "$RATE_LIMIT_MODE" != "supabase" ]]; then
-            echo "::error::Deployed fact writes require TRACKMCP_RATE_LIMIT_MODE=supabase."
-            exit 1
-          fi
-          printf '{"rate_limit_mode":"%s","fact_writes":"%s"}\n' "$RATE_LIMIT_MODE" "$FACT_WRITES" > "$RUNNER_TEMP/trackmcp-runtime-flags.json"
-          echo "Runtime flags: rate_limit_mode=$RATE_LIMIT_MODE fact_writes=$FACT_WRITES"
 
       - name: Verify live Chinese translation provider
         working-directory: trackmcp-nextjs
