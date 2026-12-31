@@ -1,1 +1,94 @@
-// placeholder
+import { NextResponse } from "next/server";
+import { getSupabaseServer } from "../../../../lib/auth/supabase-server.ts";
+import { getSupabaseAdmin } from "../../../../lib/repository/supabase.ts";
+import { readClientId, signPayload } from "../../../../lib/oauth.ts";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// Authorization-code + PKCE endpoint. The browser part is the account step:
+// a signed-in user approves, and if they are not signed in they are sent to the
+// normal sign-in page and come straight back here.
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] as string);
+}
+
+function redirectWithError(redirectUri: string, state: string, error: string, description: string) {
+  const url = new URL(redirectUri);
+  url.searchParams.set("error", error);
+  url.searchParams.set("error_description", description);
+  if (state) url.searchParams.set("state", state);
+  return NextResponse.redirect(url.toString(), 302);
+}
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const clientId = url.searchParams.get("client_id") || "";
+  const redirectUri = url.searchParams.get("redirect_uri") || "";
+  const state = url.searchParams.get("state") || "";
+  const codeChallenge = url.searchParams.get("code_challenge") || "";
+  const method = url.searchParams.get("code_challenge_method") || "";
+  const responseType = url.searchParams.get("response_type") || "";
+  if (responseType !== "code") return NextResponse.json({ error: "unsupported_response_type" }, { status: 400 });
+  if (method && method !== "S256") return NextResponse.json({ error: "invalid_request", error_description: "Only S256 PKCE is supported." }, { status: 400 });
+  if (!codeChallenge) return NextResponse.json({ error: "invalid_request", error_description: "code_challenge is required." }, { status: 400 });
+  const client = readClientId(clientId);
+  if (!client) return NextResponse.json({ error: "invalid_client" }, { status: 400 });
+  if (!client.redirect_uris.includes(redirectUri)) return NextResponse.json({ error: "invalid_redirect_uri" }, { status: 400 });
+
+  const supabase = await getSupabaseServer();
+  const user = await supabase.auth.getUser();
+  if (!user.data.user) {
+    const next = new URL("/login", url.origin);
+    next.searchParams.set("next", url.pathname + url.search);
+    return NextResponse.redirect(next.toString(), 302);
+  }
+  const admin = getSupabaseAdmin();
+  if (!admin) return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503 });
+  const membership = await admin
+    .from("trackmcp_workspace_members")
+    .select("workspace_id")
+    .eq("user_id", user.data.user.id)
+    .limit(1)
+    .maybeSingle();
+  if (membership.error) return NextResponse.json({ error: "server_error" }, { status: 500 });
+  if (!membership.data) return redirectWithError(redirectUri, state, "access_denied", "Create a TrackMCP workspace first.");
+
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect ${escapeHtml(client.client_name)} to TrackMCP</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#0b0f14;color:#e8eef6}main{max-width:26rem;padding:2rem;border:1px solid #1e2a38;border-radius:12px;background:#111823}button{font:inherit;padding:.7rem 1.1rem;border-radius:8px;border:0;background:#2f81f7;color:#fff;cursor:pointer}a{color:#9fb3c8}</style></head><body><main><h1 style="font-size:1.25rem;margin:0 0 .75rem">Connect ${escapeHtml(client.client_name)}</h1><p>${escapeHtml(client.client_name)} is asking to read your TrackMCP analytics: which tools fail, which are never called, who is calling, and whether workflows complete.</p><p style="color:#9fb3c8">Signed in as ${escapeHtml(user.data.user.email || "your account")}. Read-only. You can revoke this from your account settings.</p><form method="post"><input type="hidden" name="client_id" value="${escapeHtml(clientId)}"><input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}"><input type="hidden" name="state" value="${escapeHtml(state)}"><input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}"><button type="submit">Allow read-only access</button></form></main></body></html>`;
+  return new NextResponse(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  const form = await request.formData().catch(() => null);
+  if (!form) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const clientId = String(form.get("client_id") || "");
+  const redirectUri = String(form.get("redirect_uri") || "");
+  const state = String(form.get("state") || "");
+  const codeChallenge = String(form.get("code_challenge") || "");
+  const client = readClientId(clientId);
+  if (!client || !client.redirect_uris.includes(redirectUri)) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const supabase = await getSupabaseServer();
+  const user = await supabase.auth.getUser();
+  if (!user.data.user) return NextResponse.json({ error: "login_required" }, { status: 401 });
+  const admin = getSupabaseAdmin();
+  if (!admin) return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503 });
+  const membership = await admin
+    .from("trackmcp_workspace_members")
+    .select("workspace_id")
+    .eq("user_id", user.data.user.id)
+    .limit(1)
+    .maybeSingle();
+  if (membership.error || !membership.data) return redirectWithError(redirectUri, state, "access_denied", "No workspace for this account.");
+  const code = signPayload({
+    kind: "code",
+    wid: membership.data.workspace_id,
+    cid: clientId,
+    cc: codeChallenge,
+    ru: redirectUri,
+    iat: Math.floor(Date.now() / 1000),
+  });
+  const target = new URL(redirectUri);
+  target.searchParams.set("code", code);
+  if (state) target.searchParams.set("state", state);
+  return NextResponse.redirect(target.toString(), 302);
+}
