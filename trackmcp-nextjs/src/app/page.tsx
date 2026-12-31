@@ -457,6 +457,37 @@ export default withTrackMCP(server, {
           </div>
         </section>
 
+        {/* ══════════ Ask from inside your own client ══════════ */}
+        <section className="relative overflow-hidden border-t border-line bg-paper py-24">
+          <div className="mx-auto max-w-6xl px-6">
+            <Reveal y={24}>
+              <h2 className="max-w-3xl text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+                Ask your own MCP analytics from inside Claude
+              </h2>
+              <p className="mt-5 max-w-2xl text-lg text-muted">
+                TrackMCP records every call to your MCP server. Add our server to Claude Code,
+                Codex or any client that speaks MCP, and ask it directly: which tools are
+                failing, which nobody calls, who is connecting, and whether work finishes.
+                Read-only, your workspace only, nothing to copy or configure.
+              </p>
+              <div className="mt-8 grid gap-3 sm:grid-cols-2">
+                <pre className="overflow-x-auto rounded-xl bg-ink px-4 py-3 font-mono text-[13px] text-white/90">
+                  <code>claude mcp add --transport http trackmcp https://trackmcp.com/api/mcp</code>
+                </pre>
+                <pre className="overflow-x-auto rounded-xl bg-ink px-4 py-3 font-mono text-[13px] text-white/90">
+                  <code>codex mcp add trackmcp --url https://trackmcp.com/api/mcp</code>
+                </pre>
+              </div>
+              <a
+                href="/docs/mcp"
+                className="mt-6 inline-flex items-center gap-1.5 font-medium text-brand-strong hover:underline"
+              >
+                Read the docs <span aria-hidden>&rarr;</span>
+              </a>
+            </Reveal>
+          </div>
+        </section>
+
         {/* ══════════ CHAPTER 13 · FINAL CTA ══════════ */}
         <section className="mx-auto max-w-6xl px-6 pb-4 pt-20">
           <Reveal y={24}>
