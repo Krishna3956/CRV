@@ -11,6 +11,9 @@ export type McpTool = {
   last_updated: string | null;
   status: string | null;
   created_at: string;
+  claimed_at?: string | null;
+  claim_method?: string | null;
+  claimed_by_login?: string | null;
 };
 
 const MCP_NAME_OVERRIDES: Record<string, string> = {
