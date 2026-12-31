@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.krishna3956/trackmcp",
+  "name": "io.github.Krishna3956/trackmcp",
   "title": "TrackMCP",
   "description": "Read-only analytics for your MCP server: failing tools, unused tools, clients, outcomes.",
   "repository": {
