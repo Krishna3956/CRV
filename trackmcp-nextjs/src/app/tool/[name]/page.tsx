@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, Star, GitBranch, Calendar, ExternalLink } from "lucide-react";
+import { ArrowLeft, ArrowRight, Star, GitBranch, Calendar, ExternalLink, BadgeCheck } from "lucide-react";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { PageFrame } from "@/components/PageFrame";
@@ -250,12 +250,19 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
                   <Star size={14} className="fill-amber-400 text-amber-400" />
                   <span className="font-medium">{formatCount(tool.stars || 0)} stars</span>
                 </span>
-                <Link
-                  href={`/claim/${encodeURIComponent(canonicalSlug)}`}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
-                >
-                  Claim this listing
-                </Link>
+                {tool.claimed_at ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-0.5 text-[12px] font-medium text-body">
+                    <BadgeCheck size={14} className="text-brand" />
+                    {tool.claimed_by_login ? `Claimed by @${tool.claimed_by_login}` : "Claimed"}
+                  </span>
+                ) : (
+                  <Link
+                    href={`/claim/${encodeURIComponent(canonicalSlug)}`}
+                    className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
+                  >
+                    Claim this listing
+                  </Link>
+                )}
                 {tool.language && (
                   <span className="inline-flex items-center gap-1.5 text-muted">
                     <GitBranch size={14} /> {tool.language}
