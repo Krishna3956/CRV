@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServer } from "../../../../lib/auth/supabase-server.ts";
 import { getSupabaseAdmin } from "../../../../lib/repository/supabase.ts";
-import { CODE_TTL_SECONDS, newRedemptionId, oauthConfigured, readClientId, signPayload } from "../../../../lib/oauth.ts";
+import { CODE_TTL_SECONDS, newRedemptionId, oauthConfigured, oauthOrigin, readClientId, signPayload } from "../../../../lib/oauth.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +42,12 @@ export async function GET(request: Request) {
   if (!user.data.user) {
     // /login is a 404 on the site; /signin is the route that exists and
     // redirects to the app host that actually holds the sign-in form.
-    const next = new URL("/signin", url.origin);
+    //
+    // The origin has to be the same one the metadata advertises, not
+    // request.url: behind App Runner that is the container bind address, so
+    // this redirect sent the browser to https://0.0.0.0:8080/signin and the
+    // flow died at the sign-in step even after the issuer was fixed.
+    const next = new URL("/signin", oauthOrigin(request));
     next.searchParams.set("next", url.pathname + url.search);
     return NextResponse.redirect(next.toString(), 302);
   }
