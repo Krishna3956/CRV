@@ -1,3 +1,6 @@
+-- Claims for directory listings. Requires explicit release review: the
+-- constraint on mcp_tools is added and validated by hand in the same release
+-- as the claim code, so a partial apply leaves the column pair unconstrained.
 -- Ownership claims for directory listings.
 --
 -- mcp_tools is publicly readable with the anon key, so the public row carries
