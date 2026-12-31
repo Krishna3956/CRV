@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { SITE_URL } from "./seo.ts";
 
 // Shared helpers for the MCP OAuth surface. Everything here is stateless: the
 // client registration and the authorization code are HMAC-signed blobs, so the
@@ -16,29 +17,38 @@ export const CODE_TTL_SECONDS = 120;
  * client looking for its metadata on a host that does not exist.
  */
 export function requestOrigin(request: Request): string {
+  // The canonical site is a build-time constant, so it is the primary source:
+  // a request header can be spoofed, and the issuer has to be exactly
+  // https://trackmcp.com for a client to accept the sign-in it starts. Behind
+  // App Runner request.url carries the container's bind address (0.0.0.0:8080),
+  // so it is only ever a last resort. Local and preview hosts keep their own
+  // origin so development runs stay workable.
   const headers = request.headers;
   const forwardedHost = headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const host = forwardedHost || headers.get("host")?.split(",")[0]?.trim();
-  const forwardedProto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  const proto = forwardedProto || (host && !/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host) ? "https" : "http");
-  if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host)) return `${proto}://${host}`;
-  return new URL(request.url).origin;
+  const host = forwardedHost || headers.get("host")?.split(",")[0]?.trim() || "";
+  const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host)
+    || host.endsWith(".vercel.app")
+    || host.endsWith(".amazonaws.com");
+  if (host && localHost) {
+    const forwardedProto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    return `${forwardedProto || "http"}://${host}`;
+  }
+  return SITE_URL;
 }
 
 export function oauthOrigin(request: Request): string {
+  // NEXT_PUBLIC_SITE_URL is the explicit override for a preview deployment;
+  // otherwise the build-time canonical constant wins and no request header or
+  // bind address can move the issuer.
   const configured = process.env.NEXT_PUBLIC_SITE_URL;
-  const origin = requestOrigin(request);
   if (configured) {
     try {
-      const configuredOrigin = new URL(configured).origin;
-      // Serve whichever host the request arrived on, but never advertise
-      // app.trackmcp.com as the issuer when the canonical site is trackmcp.com.
-      if (configuredOrigin === "https://trackmcp.com" && origin === "https://app.trackmcp.com") return configuredOrigin;
+      return new URL(configured).origin;
     } catch {
-      /* fall through to the request origin */
+      /* fall through to the canonical origin */
     }
   }
-  return origin;
+  return requestOrigin(request);
 }
 
 /* The signing key is its own secret. It used to fall back to the Supabase
