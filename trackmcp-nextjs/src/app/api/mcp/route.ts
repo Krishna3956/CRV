@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import { createAnalyticsHandler } from "../v1/analytics/handlers.ts";
+import { requestOrigin } from "../../../lib/oauth.ts";
 
 // Read-only MCP surface over the existing workspace analytics API.
 //
@@ -159,7 +160,7 @@ function buildServer(request: Request) {
 const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
 
 function unauthorized(request: Request) {
-  const origin = new URL(request.url).origin;
+  const origin = requestOrigin(request);
   return new Response(
     JSON.stringify({ error: "unauthorized", error_description: "Sign in or provide a workspace API key." }),
     {
