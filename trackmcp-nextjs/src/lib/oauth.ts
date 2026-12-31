@@ -8,10 +8,26 @@ import { createHmac, randomBytes, createHash, timingSafeEqual } from "node:crypt
 export const OAUTH_SCOPE = "analytics:read";
 export const CODE_TTL_SECONDS = 120;
 
-/** The issuer must be the exact origin the client talked to. */
+/** The issuer must be the exact origin the client talked to.
+ *
+ * Behind App Runner the request URL carries the container's own bind address
+ * (0.0.0.0:8080), not the public host, so the origin has to come from the
+ * forwarded headers the edge sets. Advertising the bind address would send a
+ * client looking for its metadata on a host that does not exist.
+ */
+export function requestOrigin(request: Request): string {
+  const headers = request.headers;
+  const forwardedHost = headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = forwardedHost || headers.get("host")?.split(",")[0]?.trim();
+  const forwardedProto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const proto = forwardedProto || (host && !/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host) ? "https" : "http");
+  if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host)) return `${proto}://${host}`;
+  return new URL(request.url).origin;
+}
+
 export function oauthOrigin(request: Request): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL;
-  const origin = new URL(request.url).origin;
+  const origin = requestOrigin(request);
   if (configured) {
     try {
       const configuredOrigin = new URL(configured).origin;
