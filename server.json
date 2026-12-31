@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.Krishna3956/trackmcp",
+  "name": "io.github.krishna3956/trackmcp",
   "title": "TrackMCP",
-  "description": "Read-only analytics for your own MCP server: which tools are failing, which are never called, which clients are connecting, whether workflows complete, and what changed this week. Authenticates with your TrackMCP workspace API key.",
+  "description": "Read-only analytics for your MCP server: failing tools, unused tools, clients, outcomes.",
   "repository": {
     "url": "https://github.com/Krishna3956/CRV",
     "source": "github"
