@@ -13,6 +13,7 @@ import { cleanToolSlugParam } from "@/lib/repository/tool-slug-param";
 import { extractHeadings, shouldShowToc, generateTocSchema } from "@/lib/repository/toc";
 import { TableOfContents } from "@/components/repository/TableOfContents";
 import { metaDescription, pageMeta, serializeJsonLd } from "@/lib/seo";
+import { listingIsIndexable } from "@/lib/repository/sitemap-eligibility";
 import { formatCount } from "../../../lib/format/number";
 import { writeSync as writeTrace } from "node:fs";
 
@@ -72,10 +73,15 @@ export async function generateMetadata({
   );
   const canonical = `https://trackmcp.com/tool/${encodeURIComponent(slug)}`;
   const title = `${repo}, MCP server | TrackMCP`;
+  // A listing with no stars and no prose is not offered for indexing. Google
+  // has never crawled these pages, so noindex loses nothing and stops it
+  // spending the little crawl budget the domain has on empty ones.
+  const indexable = listingIsIndexable({ description: tool.description, stars: tool.stars });
   return {
     title,
     description: desc,
     alternates: { canonical },
+    robots: indexable ? undefined : { index: false, follow: true },
     openGraph: {
       title: `${repo}, MCP server`,
       description: desc,
@@ -244,6 +250,12 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
                   <Star size={14} className="fill-amber-400 text-amber-400" />
                   <span className="font-medium">{formatCount(tool.stars || 0)} stars</span>
                 </span>
+                <Link
+                  href={`/claim/${encodeURIComponent(canonicalSlug)}`}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
+                >
+                  Claim this listing
+                </Link>
                 {tool.language && (
                   <span className="inline-flex items-center gap-1.5 text-muted">
                     <GitBranch size={14} /> {tool.language}
