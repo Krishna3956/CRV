@@ -57,7 +57,8 @@ with expected(migration_version) as (values
   ('20261231000000_widen_activation_sources'),
   ('20261231120000_mcp_tool_claims'),
   ('20261231180000_mcp_tools_submitter_email_column_scope'),
-  ('20261231190000_mcp_tools_claimed_by_login')
+  ('20261231190000_mcp_tools_claimed_by_login'),
+  ('20261231193000_mcp_oauth_authorization_codes')
 ), parity as (
   select expected.migration_version,
     ledger.migration_version is not null as recorded,
@@ -103,7 +104,8 @@ with expected(migration_version) as (values
   ('20261231000000_widen_activation_sources'),
   ('20261231120000_mcp_tool_claims'),
   ('20261231180000_mcp_tools_submitter_email_column_scope'),
-  ('20261231190000_mcp_tools_claimed_by_login')
+  ('20261231190000_mcp_tools_claimed_by_login'),
+  ('20261231193000_mcp_oauth_authorization_codes')
 ), summary as (
   select count(*)::bigint as expected_count,
     count(ledger.migration_version)::bigint as recorded_count,
