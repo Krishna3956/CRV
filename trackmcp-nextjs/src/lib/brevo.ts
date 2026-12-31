@@ -121,6 +121,23 @@ export async function syncBrevoRepositorySubmission({
   }
 }
 
+/*
+ * Addresses at our own domain. A submission from one of them is the team's own
+ * automation or a test, and it must not add another copy of itself to the
+ * owner's inbox. Anything else, including a malformed or empty address, is a
+ * real submitter as far as this check is concerned, so the notification keeps
+ * working exactly as before for them.
+ */
+const OWNER_DOMAINS = ["trackmcp.com"];
+
+export function isInternalSubmitterEmail(email: string | null | undefined): boolean {
+  const value = (email ?? "").trim().toLowerCase();
+  const at = value.lastIndexOf("@");
+  if (at < 1 || at === value.length - 1) return false;
+  const domain = value.slice(at + 1);
+  return OWNER_DOMAINS.some((owner) => domain === owner || domain.endsWith(`.${owner}`));
+}
+
 const DEFAULT_BREVO_OWNER_NOTIFY_FORM_URL =
   "https://de655c2f.sibforms.com/serve/MUIFAIypc7LqaXIW9Y3ajeshIarF9OZEPks4u97SZxDUpq9AyKB1pVal5Nxi2kTjuFu_WxSJ5NF0bIqgiGTvtv2aa2_EdMuO-hsAyazT_9ZMQli2MvMrWuJdg7FHJgV2sYI9bZ9qRCvBtiuL4FXf5CEfgbVjAesruaYzznpEGbfAwpgG9dAUPt-56DEgWdD6iQfkn73O163aOdp1WA==";
 
@@ -178,6 +195,11 @@ export async function notifyBrevoOwnerSubmission({
     const ok = response.ok && payload.success !== false;
     if (!ok) {
       console.error("Brevo owner notification failed", { status: response.status, mcpName });
+    } else {
+      // The relay is the only place the owner hears about a submission, so the
+      // success is logged too: that line is what makes "the notification went
+      // out" checkable from the app logs.
+      console.info("Brevo owner notification relayed", { mcpName });
     }
     return { ok };
   } catch (error) {
