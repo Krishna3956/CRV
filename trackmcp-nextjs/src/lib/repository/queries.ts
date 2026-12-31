@@ -23,7 +23,7 @@ function withDisplayCategories(tools: McpTool[]): McpTool[] {
    configured (return empty / 0). */
 
 const FIELDS =
-  "id, repo_name, description, stars, github_url, language, topics, category, last_updated, status, created_at";
+  "id, repo_name, description, stars, github_url, language, topics, category, last_updated, status, created_at, claimed_at, claim_method, claimed_by_login";
 
 /* The number the whole site quotes, and how it splits across categories.
 
