@@ -1,0 +1,163 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import { createAnalyticsHandler } from "../v1/analytics/handlers.ts";
+
+// Read-only MCP surface over the existing workspace analytics API.
+//
+// Every tool answers by calling the same authenticated handler the dashboard
+// uses, with the caller's own Authorization header. That handler resolves the
+// workspace from the API key, so a caller can only ever read its own data and
+// this route never touches Supabase or the database schema directly. Nothing
+// here writes, and there is no admin path.
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const analytics = createAnalyticsHandler();
+
+const DAYS = z
+  .number()
+  .int()
+  .min(1)
+  .max(90)
+  .optional()
+  .describe("Look-back window in days. 1 to 90, default 7.");
+
+type AnalyticsPayload = Record<string, unknown>;
+
+async function loadAnalytics(request: Request, days: number): Promise<AnalyticsPayload> {
+  const url = new URL("/api/v1/analytics", request.url);
+  url.searchParams.set("days", String(days));
+  const headers = new Headers();
+  const authorization = request.headers.get("authorization");
+  if (authorization) headers.set("authorization", authorization);
+  const cookie = request.headers.get("cookie");
+  if (cookie) headers.set("cookie", cookie);
+  const response = await analytics(new Request(url, { method: "GET", headers }));
+  const body = (await response.json()) as AnalyticsPayload;
+  if (!response.ok) {
+    throw new Error(typeof body.error === "string" ? body.error : `Analytics request failed with status ${response.status}.`);
+  }
+  return body;
+}
+
+function slice(value: unknown, limit: number) {
+  return Array.isArray(value) ? value.slice(0, limit) : value ?? null;
+}
+
+function textResult(payload: Record<string, unknown>) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
+}
+
+function buildServer(request: Request) {
+  const server = new McpServer(
+    { name: "trackmcp", version: "0.1.0" },
+    {
+      instructions:
+        "Read-only analytics for the TrackMCP workspace that owns the API key you authenticated with. Use these tools to see which MCP tools are failing, which are never called, which clients are connecting, whether workflows complete, and what changed recently.",
+    },
+  );
+
+  server.registerTool(
+    "failing_tools",
+    {
+      title: "Failing tools",
+      description: "MCP tools ranked by failed calls in the window, with the error counts the workspace already records.",
+      inputSchema: { days: DAYS },
+    },
+    async ({ days }) => {
+      const payload = await loadAnalytics(request, days ?? 7);
+      return textResult({
+        range_days: payload.range_days ?? null,
+        tool_calls: payload.tool_calls ?? null,
+        errors: payload.errors ?? null,
+        issue_activity: payload.issue_activity ?? null,
+        tools: slice(payload.tools, 25),
+      });
+    },
+  );
+
+  server.registerTool(
+    "unused_tools",
+    {
+      title: "Tools nobody calls",
+      description: "Tools the server advertises that were never called in the window, plus adoption breadth.",
+      inputSchema: { days: DAYS },
+    },
+    async ({ days }) => {
+      const payload = await loadAnalytics(request, days ?? 30);
+      return textResult({
+        range_days: payload.range_days ?? null,
+        tool_adoption: payload.tool_adoption ?? null,
+        unused_tools: slice(payload.unused_tools, 50),
+      });
+    },
+  );
+
+  server.registerTool(
+    "clients_calling",
+    {
+      title: "Clients calling this server",
+      description: "Which MCP clients and versions are connecting, and how many distinct accounts are active.",
+      inputSchema: { days: DAYS },
+    },
+    async ({ days }) => {
+      const payload = await loadAnalytics(request, days ?? 30);
+      return textResult({
+        range_days: payload.range_days ?? null,
+        clients: slice(payload.clients, 25),
+        account_summary: payload.account_summary ?? null,
+      });
+    },
+  );
+
+  server.registerTool(
+    "workflow_completion",
+    {
+      title: "Workflow completion",
+      description: "Whether started work finishes: completion rate with its source, the funnel, and recent workflows.",
+      inputSchema: { days: DAYS },
+    },
+    async ({ days }) => {
+      const payload = await loadAnalytics(request, days ?? 7);
+      return textResult({
+        range_days: payload.range_days ?? null,
+        completion_rate: payload.completion_rate ?? null,
+        completion_source: payload.completion_source ?? null,
+        correlation_quality: payload.correlation_quality ?? null,
+        funnel: payload.funnel ?? null,
+        workflows: slice(payload.workflows, 20),
+      });
+    },
+  );
+
+  server.registerTool(
+    "what_changed",
+    {
+      title: "What changed recently",
+      description: "Day-by-day activity for the window plus the product's own insights for the same period.",
+      inputSchema: { days: DAYS },
+    },
+    async ({ days }) => {
+      const payload = await loadAnalytics(request, days ?? 14);
+      return textResult({
+        range_days: payload.range_days ?? null,
+        timeline: payload.timeline ?? null,
+        journey_activity: payload.journey_activity ?? null,
+        insights: slice(payload.insights, 25),
+      });
+    },
+  );
+
+  return server;
+}
+
+async function handle(request: Request) {
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  const server = buildServer(request);
+  await server.connect(transport);
+  return transport.handleRequest(request);
+}
+
+export { handle as GET, handle as POST, handle as DELETE };
