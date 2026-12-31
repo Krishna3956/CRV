@@ -484,6 +484,13 @@ jobs:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
         run: |
           set -euo pipefail
+          # Without a credential there is no purge to run and nothing to verify.
+          # The deploy must not be failed or delayed by a check we cannot perform,
+          # so this skips the same way the marketing purge above does.
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" ]]; then
+            echo "Discovery path verification skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID is not configured."
+            exit 0
+          fi
           # DEFECT THIS FIXES: a route added in a release can keep a cached 404
           # for hours. The host purge above runs as soon as the release identity
           # check passes, but App Runner keeps serving the previous revision from
