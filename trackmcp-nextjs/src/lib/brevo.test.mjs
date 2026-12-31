@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   describeSubmissionSource,
   formatIstTimestamp,
+  isInternalSubmitterEmail,
   notifyBrevoOwnerSubmission,
   syncBrevoRepositorySubmission,
 } from "./brevo.ts";
@@ -174,4 +175,21 @@ test("timestamps render in IST with one readable label", () => {
   assert.equal(formatIstTimestamp("2026-12-27T11:53:53.936Z"), "27 Dec 2026, 5:23 PM");
   assert.equal(formatIstTimestamp("2026-12-27T18:35:00.000Z"), "28 Dec 2026, 12:05 AM");
   assert.equal(formatIstTimestamp("not a date"), "");
+});
+
+test("our own addresses are recognised so they do not ring the owner", () => {
+  assert.equal(isInternalSubmitterEmail("krishna@trackmcp.com"), true);
+  assert.equal(isInternalSubmitterEmail("Krishna@TrackMCP.com"), true);
+  assert.equal(isInternalSubmitterEmail("  ops@trackmcp.com  "), true);
+  assert.equal(isInternalSubmitterEmail("someone@mail.trackmcp.com"), true);
+  // lookalikes are real submitters and keep their notification
+  assert.equal(isInternalSubmitterEmail("someone@trackmcp.com.evil.test"), false);
+  assert.equal(isInternalSubmitterEmail("someone@nottrackmcp.com"), false);
+  assert.equal(isInternalSubmitterEmail("someone@trackmcp.co"), false);
+  assert.equal(isInternalSubmitterEmail("someone@example.com"), false);
+  assert.equal(isInternalSubmitterEmail(""), false);
+  assert.equal(isInternalSubmitterEmail(null), false);
+  assert.equal(isInternalSubmitterEmail(undefined), false);
+  assert.equal(isInternalSubmitterEmail("@trackmcp.com"), false);
+  assert.equal(isInternalSubmitterEmail("krishna@"), false);
 });
