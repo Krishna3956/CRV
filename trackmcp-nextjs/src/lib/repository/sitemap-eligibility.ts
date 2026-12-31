@@ -17,3 +17,22 @@ export const SITEMAP_MIN_DESCRIPTION_CHARS = 20;
 export function sitemapDescriptionIsSubstantial(description: string | null | undefined): boolean {
   return (description ?? "").trim().length >= SITEMAP_MIN_DESCRIPTION_CHARS;
 }
+
+/* Which listings are worth Google's crawl.
+
+   A description alone is too weak a bar: 10,657 listings cleared it, Google
+   crawled none of them, and Search Console showed 41 clicks in three months.
+   A site with almost no links cannot spend crawl budget on ten thousand pages,
+   so the sitemap now offers the listings that carry some signal of their own:
+   a repository people have starred, or a description long enough to be prose.
+   Everything else stays reachable and internally linked; it is simply not
+   offered for indexing until it earns a reason. */
+
+export const SITEMAP_MIN_STARS = 20;
+export const SITEMAP_MIN_PROSE_CHARS = 120;
+
+export function listingIsIndexable(tool: { description?: string | null; stars?: number | null }): boolean {
+  const stars = typeof tool.stars === "number" && Number.isFinite(tool.stars) ? tool.stars : 0;
+  if (stars >= SITEMAP_MIN_STARS) return true;
+  return (tool.description ?? "").trim().length >= SITEMAP_MIN_PROSE_CHARS;
+}

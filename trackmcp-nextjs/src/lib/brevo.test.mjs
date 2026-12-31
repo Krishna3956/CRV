@@ -74,6 +74,9 @@ test("Brevo failure is best-effort and returns without throwing after persistenc
 });
 
 test("owner notification posts the submission to the dedicated relay with browser headers", async () => {
+  // The founder copy is off by default now, so this test switches it on: it is
+  // testing the relay, not the default.
+  process.env.TRACKMCP_FOUNDER_NOTIFY = "on";
   delete process.env.BREVO_OWNER_NOTIFY_FORM_URL;
   let request;
   globalThis.fetch = async (input, init) => {
@@ -95,6 +98,7 @@ test("owner notification posts the submission to the dedicated relay with browse
 });
 
 test("owner notification failure never throws", async () => {
+  process.env.TRACKMCP_FOUNDER_NOTIFY = "on";
   process.env.BREVO_OWNER_NOTIFY_FORM_URL = "https://example.test/owner-notify";
   globalThis.fetch = async () => { throw new Error("Brevo unavailable"); };
 
@@ -192,4 +196,16 @@ test("our own addresses are recognised so they do not ring the owner", () => {
   assert.equal(isInternalSubmitterEmail(undefined), false);
   assert.equal(isInternalSubmitterEmail("@trackmcp.com"), false);
   assert.equal(isInternalSubmitterEmail("krishna@"), false);
+});
+
+test("no founder mail is posted when the founder copy is off", async () => {
+  delete process.env.TRACKMCP_FOUNDER_NOTIFY;
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    return new Response(JSON.stringify({ success: true }), { status: 200 });
+  };
+
+  assert.deepEqual(await notifyBrevoOwnerSubmission(notification), { ok: true });
+  assert.equal(called, false);
 });

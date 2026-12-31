@@ -455,35 +455,6 @@ jobs:
           rm -f "$RESPONSE"
           echo "Purged the Cloudflare cache for trackmcp.com and www.trackmcp.com."
 
-      - name: Purge the MCP discovery paths once the release is serving
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-        run: |
-          set -euo pipefail
-          # The host purge above can run before the new revision answers, so a
-          # cached 404 for a route added in this release survives it. Purge the
-          # discovery paths again here, after the release identity check, so a
-          # registry or directory verification cannot land on a stale 404.
-          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" ]]; then
-            echo "Cloudflare path purge skipped: credentials are not configured."
-            exit 0
-          fi
-          RESPONSE=$(mktemp)
-          STATUS=$(curl --silent --show-error --max-time 30 --output "$RESPONSE" --write-out '%{http_code}' \
-            -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data '{"files":["https://trackmcp.com/api/mcp","https://trackmcp.com/.well-known/ai-catalog.json","https://trackmcp.com/.well-known/mcp/server-card.json","https://trackmcp.com/.well-known/ai-catalog/server-card.json"]}' || true)
-          if [[ "$STATUS" != "200" ]] || ! grep -q '"success":true' "$RESPONSE"; then
-            echo "::warning::Cloudflare path purge did not succeed (http=$STATUS)."
-            head -c 500 "$RESPONSE" || true
-            rm -f "$RESPONSE"
-            exit 0
-          fi
-          rm -f "$RESPONSE"
-          echo "Purged the MCP discovery paths."
-
       - name: Audit runtime safety flags
         run: |
           set -euo pipefail
@@ -506,6 +477,101 @@ jobs:
           fi
           printf '{"rate_limit_mode":"%s","fact_writes":"%s"}\n' "$RATE_LIMIT_MODE" "$FACT_WRITES" > "$RUNNER_TEMP/trackmcp-runtime-flags.json"
           echo "Runtime flags: rate_limit_mode=$RATE_LIMIT_MODE fact_writes=$FACT_WRITES"
+
+      - name: Purge and verify the MCP discovery paths
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          # Without a credential there is no purge to run and nothing to verify.
+          # The deploy must not be failed or delayed by a check we cannot perform,
+          # so this skips the same way the marketing purge above does.
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" ]]; then
+            echo "Discovery path verification skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID is not configured."
+            exit 0
+          fi
+          # DEFECT THIS FIXES: a route added in a release can keep a cached 404
+          # for hours. The host purge above runs as soon as the release identity
+          # check passes, but App Runner keeps serving the previous revision from
+          # some instances while the new one rolls out, so the edge can re-cache
+          # the old 404 immediately after the purge. Purging once is therefore
+          # not enough: purge, then ask the public URL what it actually serves,
+          # and repeat until the new route answers.
+          URLS=(
+            "https://trackmcp.com/api/mcp"
+            "https://trackmcp.com/.well-known/ai-catalog.json"
+            "https://trackmcp.com/.well-known/mcp/server-card.json"
+            "https://trackmcp.com/.well-known/ai-catalog/server-card.json"
+          )
+          purge() {
+            if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" ]]; then
+              echo "Cloudflare path purge skipped: credentials are not configured."
+              return 0
+            fi
+            local body
+            body=$(printf '{"files":[%s]}' "$(printf '"%s",' "${URLS[@]}" | sed 's/,$//')")
+            local status
+            status=$(curl --silent --show-error --max-time 30 --output /tmp/purge.json --write-out '%{http_code}' \
+              -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H "Content-Type: application/json" \
+              --data "$body" || true)
+            if [[ "$status" != "200" ]] || ! grep -q '"success":true' /tmp/purge.json; then
+              echo "::warning::Cloudflare path purge did not succeed (http=$status)."
+              head -c 500 /tmp/purge.json || true
+              return 0
+            fi
+            echo "Purged ${#URLS[@]} discovery URLs."
+          }
+          # Ask the public URL what it serves, as a browser would. Plain curl
+          # gets a Cloudflare "Attention Required" 403 on these paths while a
+          # real browser gets 200, so the check sends a browser user agent and
+          # treats a 403 as "cannot verify" rather than "stale": the WAF is a
+          # separate problem from a cached 404 and must not be reported as one.
+          probe() {
+            curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
+              -H 'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+              -H 'Accept: application/json, text/plain, */*' \
+              "$1" || true
+          }
+          # 0 = serves, 1 = stale 404, 2 = blocked/unknown
+          classify() {
+            case "$1" in
+              404|000) return 1 ;;
+              403|503|429) return 2 ;;
+              *) return 0 ;;
+            esac
+          }
+          for attempt in 1 2 3 4 5 6; do
+            purge
+            sleep 20
+            pending=0
+            unverified=0
+            for url in "${URLS[@]}"; do
+              code=$(probe "$url")
+              classify "$code" && state=0 || state=$?
+              if [[ "$state" == "0" ]]; then
+                echo "ok         $url (http=$code)"
+              elif [[ "$state" == "2" ]]; then
+                echo "unverified $url (http=$code, WAF or origin not answering; not counted as stale)"
+                unverified=1
+              else
+                echo "stale      $url (http=$code)"
+                pending=1
+              fi
+            done
+            if [[ "$pending" == "0" ]]; then
+              echo "All discovery URLs serve the current release after $attempt attempt(s)."
+              if [[ "$unverified" == "1" ]]; then
+                echo "::warning::At least one discovery URL could not be verified from CI (WAF or origin error). Check it in a browser before trusting it."
+              fi
+              exit 0
+            fi
+            echo "Attempt $attempt: discovery URLs still stale, retrying."
+          done
+          echo "::error::Discovery URLs still serve a stale 404 after 6 purge attempts. A registry or directory verifying these URLs will fail."
+          exit 1
 
       - name: Verify live Chinese translation provider
         working-directory: trackmcp-nextjs
