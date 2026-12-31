@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServer } from "../../../../lib/auth/supabase-server.ts";
 import { getSupabaseAdmin } from "../../../../lib/repository/supabase.ts";
-import { readClientId, signPayload } from "../../../../lib/oauth.ts";
+import { CODE_TTL_SECONDS, newRedemptionId, oauthConfigured, readClientId, signPayload } from "../../../../lib/oauth.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +22,7 @@ function redirectWithError(redirectUri: string, state: string, error: string, de
 }
 
 export async function GET(request: Request) {
+  if (!oauthConfigured()) return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503 });
   const url = new URL(request.url);
   const clientId = url.searchParams.get("client_id") || "";
   const redirectUri = url.searchParams.get("redirect_uri") || "";
@@ -59,12 +60,19 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!oauthConfigured()) return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503 });
   const form = await request.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const clientId = String(form.get("client_id") || "");
   const redirectUri = String(form.get("redirect_uri") || "");
   const state = String(form.get("state") || "");
   const codeChallenge = String(form.get("code_challenge") || "");
+  const method = String(form.get("code_challenge_method") || "");
+  // The GET page requires a challenge; this is the request that actually grants
+  // the code, so it has to require one too. Without this an empty challenge
+  // reached the token endpoint and PKCE was skipped there.
+  if (!codeChallenge) return NextResponse.json({ error: "invalid_request", error_description: "code_challenge is required." }, { status: 400 });
+  if (method && method !== "S256") return NextResponse.json({ error: "invalid_request", error_description: "Only S256 PKCE is supported." }, { status: 400 });
   const client = readClientId(clientId);
   if (!client || !client.redirect_uris.includes(redirectUri)) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const supabase = await getSupabaseServer();
@@ -79,8 +87,22 @@ export async function POST(request: Request) {
     .limit(1)
     .maybeSingle();
   if (membership.error || !membership.data) return redirectWithError(redirectUri, state, "access_denied", "No workspace for this account.");
+  // The code carries a nonce and a matching row, so the token endpoint can
+  // refuse the second redemption of the same code. A signed blob alone can be
+  // replayed for its whole lifetime.
+  const nonce = newRedemptionId();
+  const stored = await admin.from("mcp_oauth_authorization_codes").insert({
+    nonce,
+    workspace_id: membership.data.workspace_id,
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: codeChallenge,
+    expires_at: new Date(Date.now() + CODE_TTL_SECONDS * 1000).toISOString(),
+  });
+  if (stored.error) return NextResponse.json({ error: "server_error" }, { status: 500 });
   const code = signPayload({
     kind: "code",
+    n: nonce,
     wid: membership.data.workspace_id,
     cid: clientId,
     cc: codeChallenge,
