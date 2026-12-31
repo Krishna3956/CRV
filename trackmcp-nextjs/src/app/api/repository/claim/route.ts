@@ -36,7 +36,6 @@ export async function POST(request: Request) {
     slug,
     userId: user.id,
     githubLogin,
-    email: user.email ?? null,
     code: claimCodeFor(tool.id, user.id),
   });
 

@@ -3,26 +3,27 @@ import { githubPathFromToolSlug } from "@/lib/repository/types";
 
 /* Ownership claims for directory listings.
 
-   A listing is claimed by the person who proves they control the repository.
-   The proof we accept first is the cheapest one for the owner: they sign in
-   with GitHub and the login matches the repository owner. An organisation
-   repository, or an owner whose GitHub login is not the one they signed in
-   with, falls back to a file they commit to the repository, which is proof
-   nobody else can produce.
+   Two proofs are accepted. The cheap one is signing in with the GitHub account
+   that owns the repository. The other is a line the owner commits to the
+   repository, which covers organisation repositories and owners whose login is
+   not the one they signed in with.
 
-   Reads go through the service client on purpose. Claim state is owner data,
-   not directory data, and the directory tables are readable by anon. */
+   The submission email is deliberately not a proof. mcp_tools is readable with
+   the anon key and carries submitter_email, so anyone can read which address
+   submitted which listing; treating that address as proof would let anyone
+   claim anything.
 
-export type ClaimMethod = "github_owner" | "submitter_email" | "repo_file";
+   Reads go through the service client: mcp_tool_claims is owner data and is
+   not readable with the public key. */
 
-export type ClaimRecord = {
+export type ClaimMethod = "github_owner" | "repo_file";
+
+type ClaimRow = {
   id: string;
-  repoName: string | null;
-  githubUrl: string;
-  claimedAt: string | null;
-  claimedBy: string | null;
-  claimMethod: string | null;
-  submitterEmail: string | null;
+  repo_name: string | null;
+  github_url: string;
+  claimed_at: string | null;
+  claim_method: string | null;
 };
 
 export type ClaimState = {
@@ -36,7 +37,7 @@ export type ClaimState = {
   claimMethod: string | null;
 };
 
-const CLAIM_COLUMNS = "id, repo_name, github_url, claimed_at, claimed_by, claim_method, submitter_email";
+const CLAIM_COLUMNS = "id, repo_name, github_url, claimed_at, claim_method";
 
 /** GitHub login carried in the Supabase session for a GitHub sign-in. */
 export function githubLoginFromMetadata(metadata: unknown): string {
@@ -49,7 +50,7 @@ export function githubLoginFromMetadata(metadata: unknown): string {
   return "";
 }
 
-/** The claim code an owner can commit to their repository when the login does not match. */
+/** The code an owner commits to their repository when the login does not match. */
 export function claimCodeFor(toolId: string, userId: string): string {
   const seed = `${toolId}:${userId}`;
   let hash = 2166136261;
@@ -60,7 +61,7 @@ export function claimCodeFor(toolId: string, userId: string): string {
   return `trackmcp-claim-${(hash >>> 0).toString(36)}`;
 }
 
-export async function findToolForClaim(slug: string): Promise<ClaimRecord | null> {
+export async function findToolForClaim(slug: string): Promise<ClaimRow | null> {
   const admin = getSupabaseAdmin();
   if (!admin) return null;
   const path = githubPathFromToolSlug(slug);
@@ -74,31 +75,40 @@ export async function findToolForClaim(slug: string): Promise<ClaimRecord | null
     .limit(1)
     .maybeSingle();
   if (error || !data) return null;
-  return data as ClaimRecord;
+  return data as ClaimRow;
 }
 
 export async function getClaimState(slug: string, userId?: string | null): Promise<ClaimState | null> {
+  const admin = getSupabaseAdmin();
   const tool = await findToolForClaim(slug);
   if (!tool) return null;
   const path = githubPathFromToolSlug(slug);
+
+  let claimedByMe = false;
+  if (admin && userId) {
+    const { data } = await admin
+      .from("mcp_tool_claims")
+      .select("user_id")
+      .eq("tool_id", tool.id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    claimedByMe = Boolean(data);
+  }
+
   return {
     toolId: tool.id,
-    repoName: tool.repoName ?? (path ? `${path.owner}/${path.repo}` : slug),
-    githubUrl: tool.githubUrl,
+    repoName: tool.repo_name ?? (path ? `${path.owner}/${path.repo}` : slug),
+    githubUrl: tool.github_url,
     repoOwner: path ? path.owner : "",
-    claimed: Boolean(tool.claimedAt),
-    claimedByMe: Boolean(userId && tool.claimedBy === userId),
-    claimedAt: tool.claimedAt,
-    claimMethod: tool.claimMethod,
+    claimed: Boolean(tool.claimed_at),
+    claimedByMe,
+    claimedAt: tool.claimed_at,
+    claimMethod: tool.claim_method,
   };
 }
 
 /** Reads the proof file from the repository's default branch. */
-export async function repoFileProvesClaim(
-  owner: string,
-  repo: string,
-  code: string,
-): Promise<boolean> {
+export async function repoFileProvesClaim(owner: string, repo: string, code: string): Promise<boolean> {
   const headers: HeadersInit = { Accept: "application/vnd.github.raw" };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `token ${process.env.GITHUB_TOKEN}`;
   try {
@@ -122,7 +132,6 @@ export async function claimTool(input: {
   slug: string;
   userId: string;
   githubLogin: string;
-  email: string | null;
   code: string;
 }): Promise<ClaimResult> {
   const admin = getSupabaseAdmin();
@@ -130,7 +139,7 @@ export async function claimTool(input: {
 
   const tool = await findToolForClaim(input.slug);
   if (!tool) return { ok: false, reason: "not_found" };
-  if (tool.claimedAt && tool.claimedBy !== input.userId) return { ok: false, reason: "already_claimed" };
+  if (tool.claimed_at) return { ok: false, reason: "already_claimed" };
 
   const path = githubPathFromToolSlug(input.slug);
   if (!path) return { ok: false, reason: "not_found" };
@@ -138,36 +147,32 @@ export async function claimTool(input: {
   let method: ClaimMethod | null = null;
   if (input.githubLogin && input.githubLogin === path.owner.toLowerCase()) {
     method = "github_owner";
-  } else if (
-    input.email &&
-    tool.submitterEmail &&
-    input.email.trim().toLowerCase() === tool.submitterEmail.trim().toLowerCase()
-  ) {
-    method = "submitter_email";
   } else if (await repoFileProvesClaim(path.owner, path.repo, input.code)) {
     method = "repo_file";
   }
   if (!method) return { ok: false, reason: "proof_required" };
 
-  const claimedAt = new Date().toISOString();
-  const { error: updateError } = await admin
-    .from("mcp_tools")
-    .update({
-      claimed_by: input.userId,
-      claimed_at: claimedAt,
-      claim_method: method,
-      claim_github_login: input.githubLogin || null,
-    })
-    .eq("id", tool.id);
-  if (updateError) return { ok: false, reason: "not_configured" };
-
-  await admin.from("mcp_tool_claims").insert({
+  // The claim row is written first. Its unique index on tool_id is what makes
+  // first-claim-wins real: two people pressing the button at the same moment
+  // cannot both insert, so the listing cannot end up with two owners.
+  const { error: insertError } = await admin.from("mcp_tool_claims").insert({
     tool_id: tool.id,
     user_id: input.userId,
     method,
     github_login: input.githubLogin || null,
     evidence: { slug: input.slug, repo: `${path.owner}/${path.repo}` },
   });
+  if (insertError) {
+    const conflict = insertError.code === "23505" || /duplicate key|unique/i.test(insertError.message);
+    return { ok: false, reason: conflict ? "already_claimed" : "not_configured" };
+  }
+
+  const { error: updateError } = await admin
+    .from("mcp_tools")
+    .update({ claimed_at: new Date().toISOString(), claim_method: method })
+    .eq("id", tool.id)
+    .is("claimed_at", null);
+  if (updateError) return { ok: false, reason: "not_configured" };
 
   return { ok: true, method };
 }
