@@ -455,6 +455,35 @@ jobs:
           rm -f "$RESPONSE"
           echo "Purged the Cloudflare cache for trackmcp.com and www.trackmcp.com."
 
+      - name: Purge the MCP discovery paths once the release is serving
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          # The host purge above can run before the new revision answers, so a
+          # cached 404 for a route added in this release survives it. Purge the
+          # discovery paths again here, after the release identity check, so a
+          # registry or directory verification cannot land on a stale 404.
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" ]]; then
+            echo "Cloudflare path purge skipped: credentials are not configured."
+            exit 0
+          fi
+          RESPONSE=$(mktemp)
+          STATUS=$(curl --silent --show-error --max-time 30 --output "$RESPONSE" --write-out '%{http_code}' \
+            -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"files":["https://trackmcp.com/api/mcp","https://trackmcp.com/.well-known/ai-catalog.json","https://trackmcp.com/.well-known/mcp/server-card.json","https://trackmcp.com/.well-known/ai-catalog/server-card.json"]}' || true)
+          if [[ "$STATUS" != "200" ]] || ! grep -q '"success":true' "$RESPONSE"; then
+            echo "::warning::Cloudflare path purge did not succeed (http=$STATUS)."
+            head -c 500 "$RESPONSE" || true
+            rm -f "$RESPONSE"
+            exit 0
+          fi
+          rm -f "$RESPONSE"
+          echo "Purged the MCP discovery paths."
+
       - name: Audit runtime safety flags
         run: |
           set -euo pipefail
