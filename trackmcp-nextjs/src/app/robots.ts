@@ -18,7 +18,10 @@ const OG_IMAGE_PATHS = ["/tool/*/opengraph-image", "/opengraph-image"];
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      { userAgent: "*", allow: "/", disallow: ["/admin", "/api/", ...OG_IMAGE_PATHS] },
+      // /api/ stays closed to crawlers, but the MCP endpoint is meant to be
+      // discovered and verified by registries and directories. A longer Allow
+      // match wins over the shorter Disallow.
+      { userAgent: "*", allow: ["/", "/api/mcp"], disallow: ["/admin", "/api/", ...OG_IMAGE_PATHS] },
       { userAgent: "GPTBot", allow: "/", disallow: OG_IMAGE_PATHS },
       { userAgent: "OAI-SearchBot", allow: "/", disallow: OG_IMAGE_PATHS },
       { userAgent: "ChatGPT-User", allow: "/", disallow: OG_IMAGE_PATHS },
