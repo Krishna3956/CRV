@@ -1,0 +1,79 @@
+import { createHmac, randomBytes, createHash, timingSafeEqual } from "node:crypto";
+
+// Shared helpers for the MCP OAuth surface. Everything here is stateless: the
+// client registration and the authorization code are HMAC-signed blobs, so the
+// only storage the flow needs is the device-session table the CLI already uses
+// and the API-key table that already backs /api/mcp.
+
+export const OAUTH_SCOPE = "analytics:read";
+export const CODE_TTL_SECONDS = 120;
+
+/** The issuer must be the exact origin the client talked to. */
+export function oauthOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL;
+  const origin = new URL(request.url).origin;
+  if (configured) {
+    try {
+      const configuredOrigin = new URL(configured).origin;
+      // Serve whichever host the request arrived on, but never advertise
+      // app.trackmcp.com as the issuer when the canonical site is trackmcp.com.
+      if (configuredOrigin === "https://trackmcp.com" && origin === "https://app.trackmcp.com") return configuredOrigin;
+    } catch {
+      /* fall through to the request origin */
+    }
+  }
+  return origin;
+}
+
+function secret(): string {
+  const value = process.env.TRACKMCP_OAUTH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!value) throw new Error("OAuth signing is not configured.");
+  return value;
+}
+
+function b64url(input: Buffer | string): string {
+  return Buffer.from(input).toString("base64url");
+}
+
+export function signPayload(payload: Record<string, unknown>): string {
+  const body = b64url(JSON.stringify(payload));
+  const mac = createHmac("sha256", secret()).update(body).digest("base64url");
+  return `${body}.${mac}`;
+}
+
+export function verifyPayload<T extends Record<string, unknown>>(token: string, maxAgeSeconds: number): T | null {
+  const [body, mac] = token.split(".");
+  if (!body || !mac) return null;
+  const expected = createHmac("sha256", secret()).update(body).digest("base64url");
+  const a = Buffer.from(mac);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T & { iat?: number };
+    const issued = typeof payload.iat === "number" ? payload.iat : 0;
+    if (!issued || Date.now() / 1000 - issued > maxAgeSeconds) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export type RegisteredClient = { client_id: string; redirect_uris: string[]; client_name: string };
+
+export function newClientId(redirectUris: string[], clientName: string): string {
+  return signPayload({ kind: "client", redirect_uris: redirectUris, client_name: clientName, iat: Math.floor(Date.now() / 1000) });
+}
+
+export function readClientId(clientId: string): RegisteredClient | null {
+  const payload = verifyPayload<{ kind?: string; redirect_uris?: string[]; client_name?: string }>(clientId, 60 * 60 * 24 * 365);
+  if (!payload || payload.kind !== "client" || !Array.isArray(payload.redirect_uris)) return null;
+  return { client_id: clientId, redirect_uris: payload.redirect_uris, client_name: typeof payload.client_name === "string" ? payload.client_name : "MCP client" };
+}
+
+export function codeChallengeFor(verifier: string): string {
+  return createHash("sha256").update(verifier).digest("base64url");
+}
+
+export function newRedemptionId(): string {
+  return randomBytes(16).toString("hex");
+}
