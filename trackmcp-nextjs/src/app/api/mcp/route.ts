@@ -153,7 +153,45 @@ function buildServer(request: Request) {
   return server;
 }
 
+// A client that has no credential must be told where to get one. MCP clients
+// only start an OAuth flow when the HTTP response is a 401 carrying
+// WWW-Authenticate; an error inside the JSON-RPC body is invisible to them.
+const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
+
+function unauthorized(request: Request) {
+  const origin = new URL(request.url).origin;
+  return new Response(
+    JSON.stringify({ error: "unauthorized", error_description: "Sign in or provide a workspace API key." }),
+    {
+      status: 401,
+      headers: {
+        "content-type": "application/json",
+        "www-authenticate": `Bearer resource_metadata="${origin}${RESOURCE_METADATA}"`,
+        "cache-control": "no-store",
+      },
+    },
+  );
+}
+
+function hasCredential(request: Request) {
+  if (request.headers.get("authorization")) return true;
+  const cookie = request.headers.get("cookie");
+  return Boolean(cookie && cookie.trim());
+}
+
+async function isToolCall(request: Request) {
+  try {
+    const body = (await request.clone().json()) as { method?: unknown } | null;
+    return Boolean(body && body.method === "tools/call");
+  } catch {
+    return false;
+  }
+}
+
 async function handle(request: Request) {
+  if (request.method === "POST" && !hasCredential(request) && (await isToolCall(request))) {
+    return unauthorized(request);
+  }
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   const server = buildServer(request);
   await server.connect(transport);
