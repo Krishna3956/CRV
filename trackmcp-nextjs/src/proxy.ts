@@ -28,13 +28,19 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/signin", `https://${APP_HOST}`), 307);
   }
 
+  // The OAuth endpoints are advertised on the marketing host by the metadata
+  // documents, so they must answer there: a client that was told the
+  // authorization server is trackmcp.com will not follow a redirect to a
+  // different host. Refresh the session on them, never move them.
+  const oauthEndpoint = request.nextUrl.pathname.startsWith("/api/oauth/");
+
   const marketingHomepage =
     process.env.NODE_ENV === "production" && MARKETING_HOSTS.has(host) && request.nextUrl.pathname === "/";
 
   // The marketing hostnames serve the marketing site. Only the product paths
   // in the matcher belong on the app subdomain, so the homepage is rendered
   // here instead of being redirected away from the host the visitor asked for.
-  if (process.env.NODE_ENV !== "production" || !MARKETING_HOSTS.has(host) || marketingHomepage) {
+  if (process.env.NODE_ENV !== "production" || !MARKETING_HOSTS.has(host) || marketingHomepage || oauthEndpoint) {
     let response = NextResponse.next({ request });
     const cookieOptions = host.endsWith(".trackmcp.com") || host === "trackmcp.com"
       ? { domain: ".trackmcp.com", path: "/", sameSite: "lax" as const, secure: true }
