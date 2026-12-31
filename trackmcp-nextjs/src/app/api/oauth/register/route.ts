@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { newClientId } from "../../../../lib/oauth.ts";
+import { newClientId, oauthConfigured } from "../../../../lib/oauth.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,6 +8,9 @@ export const dynamic = "force-dynamic";
 // registration needs no table and no cleanup: it carries its own redirect
 // allow-list, and the token endpoint re-verifies the signature.
 export async function POST(request: Request) {
+  if (!oauthConfigured()) {
+    return NextResponse.json({ error: "temporarily_unavailable", error_description: "Authorization is not configured." }, { status: 503 });
+  }
   let body: Record<string, unknown> = {};
   try {
     body = (await request.json()) as Record<string, unknown>;
