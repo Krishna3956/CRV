@@ -169,7 +169,14 @@ export async function claimTool(input: {
 
   const { error: updateError } = await admin
     .from("mcp_tools")
-    .update({ claimed_at: new Date().toISOString(), claim_method: method })
+    .update({
+      claimed_at: new Date().toISOString(),
+      claim_method: method,
+      // The public page shows who claimed it. The login is the only identity
+      // that leaves the private claim row: no address, no account id, and
+      // nothing at all when the claim has no GitHub login behind it.
+      claimed_by_login: input.githubLogin ? input.githubLogin.toLowerCase() : null,
+    })
     .eq("id", tool.id)
     .is("claimed_at", null);
   if (updateError) return { ok: false, reason: "not_configured" };

@@ -1,6 +1,8 @@
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/auth/supabase-server";
 import { claimCodeFor, claimTool, findToolForClaim, githubLoginFromMetadata } from "@/lib/repository/claims";
+import { toolSlug } from "@/lib/repository/types";
 
 /* Claim a directory listing.
 
@@ -39,7 +41,15 @@ export async function POST(request: Request) {
     code: claimCodeFor(tool.id, user.id),
   });
 
-  if (result.ok) return NextResponse.json({ claimed: true, method: result.method });
+  if (result.ok) {
+    // The claim has to show on the listing the moment it is made: the page and
+    // the row behind it are both cached, so neither would notice otherwise.
+    const canonicalSlug = toolSlug(tool.github_url, tool.repo_name ?? "tool");
+    revalidatePath(`/tool/${encodeURIComponent(canonicalSlug)}`, "page");
+    revalidatePath("/tool/[name]", "page");
+    revalidateTag("repository-tools", { expire: 0 });
+    return NextResponse.json({ claimed: true, method: result.method });
+  }
 
   if (result.reason === "already_claimed") {
     return NextResponse.json({ error: "This listing is already claimed by another account." }, { status: 409 });
