@@ -54,6 +54,7 @@ with expected(migration_version) as (values
   ('20261030000003_catalog_entity_transport_scope'),
   ('20261109000000_mcp_tool_listing_audits'),
   ('20261225000000_analytics_history_rollup'),
+  ('20261231000000_widen_activation_sources'),
   ('20261231120000_mcp_tool_claims')
 ), parity as (
   select expected.migration_version,
@@ -97,6 +98,7 @@ with expected(migration_version) as (values
   ('20261030000003_catalog_entity_transport_scope'),
   ('20261109000000_mcp_tool_listing_audits'),
   ('20261225000000_analytics_history_rollup'),
+  ('20261231000000_widen_activation_sources'),
   ('20261231120000_mcp_tool_claims')
 ), summary as (
   select count(*)::bigint as expected_count,
