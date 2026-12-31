@@ -40,7 +40,9 @@ export async function GET(request: Request) {
   const supabase = await getSupabaseServer();
   const user = await supabase.auth.getUser();
   if (!user.data.user) {
-    const next = new URL("/login", url.origin);
+    // /login is a 404 on the site; /signin is the route that exists and
+    // redirects to the app host that actually holds the sign-in form.
+    const next = new URL("/signin", url.origin);
     next.searchParams.set("next", url.pathname + url.search);
     return NextResponse.redirect(next.toString(), 302);
   }
