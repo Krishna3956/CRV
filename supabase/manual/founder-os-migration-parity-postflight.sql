@@ -54,7 +54,8 @@ with expected(migration_version) as (values
   ('20261030000003_catalog_entity_transport_scope'),
   ('20261109000000_mcp_tool_listing_audits'),
   ('20261225000000_analytics_history_rollup'),
-  ('20261231000000_widen_activation_sources')
+  ('20261231000000_widen_activation_sources'),
+  ('20261231180000_mcp_tools_submitter_email_column_scope')
 ), parity as (
   select expected.migration_version,
     ledger.migration_version is not null as recorded,
@@ -97,7 +98,8 @@ with expected(migration_version) as (values
   ('20261030000003_catalog_entity_transport_scope'),
   ('20261109000000_mcp_tool_listing_audits'),
   ('20261225000000_analytics_history_rollup'),
-  ('20261231000000_widen_activation_sources')
+  ('20261231000000_widen_activation_sources'),
+  ('20261231180000_mcp_tools_submitter_email_column_scope')
 ), summary as (
   select count(*)::bigint as expected_count,
     count(ledger.migration_version)::bigint as recorded_count,
