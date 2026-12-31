@@ -23,7 +23,9 @@ export const SERVER_ACTIVATION_EVENT_TYPES = new Set([
 // ledger: docs views/CTAs, auth starts, copy failures, and CLI device lifecycle
 // events are operational or anonymous product signals rather than activation
 // facts accepted by the server contract.
-const SERVER_ACTIVATION_SOURCES = new Set(["npm", "sdk_docs", "github", "ai", "direct", "device", "unknown"]);
+// The ledger stores the raw utm_source token instead of a whitelist, so new
+// channels never need a code change. The token is bounded and URL-safe.
+const ACTIVATION_SOURCE_PATTERN = /^[a-z0-9._-]{1,64}$/;
 const SERVER_RESULT_CATEGORIES = new Set(["event_found", "no_event", "unauthorized", "permission_denied", "retryable_error", "unknown"]);
 const ACTIVATION_EVENT_PROPERTIES: Record<string, readonly string[]> = {
   sdk_docs_viewed: ["path", "source"],
@@ -114,11 +116,34 @@ export function readContentAttribution(): ContentAttribution {
   }
 }
 
+type GtagFunction = (command: "event", action: string, params?: Record<string, unknown>) => void;
+
+// GA4 gets the same events as Vercel Analytics and PostHog. Two of them are
+// renamed to the GA4 recommended names so they can be marked as key events.
+const GA4_EVENT_NAMES: Record<string, string> = {
+  signup_completed: "sign_up",
+  submission_completed: "submit_mcp",
+};
+
+function trackGa4Event(name: string, properties: Record<string, MarketingValue>) {
+  if (typeof window === "undefined") return;
+  const gtag = (window as unknown as { gtag?: GtagFunction }).gtag;
+  if (typeof gtag !== "function") return;
+  const params: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(properties)) {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      params[key] = value;
+    }
+  }
+  gtag("event", GA4_EVENT_NAMES[name] ?? name, params);
+}
+
 export function trackMarketingEvent(name: string, properties: Record<string, MarketingValue> = {}) {
   try {
     const eventProperties = { ...readContentAttribution(), ...properties };
     track(name, eventProperties);
     capturePostHog(name, eventProperties);
+    trackGa4Event(name, eventProperties);
   } catch {
     // Analytics must remain fail-open.
   }
@@ -170,9 +195,14 @@ function safePackageName(value: unknown) {
   return /^@?[A-Za-z0-9._/-]+$/.test(packageName) ? packageName : null;
 }
 
+function safeActivationSource(value: string | null | undefined) {
+  const token = value?.trim().toLowerCase();
+  return token && ACTIVATION_SOURCE_PATTERN.test(token) ? token : null;
+}
+
 function activationSource(snapshot: SubmissionAttributionSnapshot | null, contentPath: string | null) {
-  const utmSource = snapshot?.utm_source?.trim().toLowerCase();
-  if (utmSource && SERVER_ACTIVATION_SOURCES.has(utmSource)) return utmSource;
+  const utmSource = safeActivationSource(snapshot?.utm_source);
+  if (utmSource) return utmSource;
   if (contentPath?.startsWith("/docs")) return "sdk_docs";
   const referrer = snapshot?.referrer_hostname?.toLowerCase() || "";
   if (referrer === "github.com" || referrer.endsWith(".github.com")) return "github";
