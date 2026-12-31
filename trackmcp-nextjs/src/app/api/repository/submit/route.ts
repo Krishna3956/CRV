@@ -149,7 +149,11 @@ export async function POST(req: Request) {
   // (direct API submissions) or the request was blocked, rate-limited or
   // cancelled. Both Brevo relays are best-effort: an outage must never undo a
   // saved listing.
-  await notifyBrevoOwnerSubmission({
+  // Founder notifications are off by default. Every row we create ourselves is
+  // silent, and a human submission no longer mails him either: the listing, the
+  // CRM contact and the attribution record are the record of what arrived.
+  // Set TRACKMCP_FOUNDER_NOTIFY=on to turn the mail back on.
+  if (process.env.TRACKMCP_FOUNDER_NOTIFY === "on") await notifyBrevoOwnerSubmission({
     githubUrl: url,
     mcpName: formatMcpName(repoData.name),
     trackmcpUrl,
