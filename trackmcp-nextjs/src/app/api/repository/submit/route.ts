@@ -103,7 +103,7 @@ export async function POST(req: Request) {
       topics: repoData.topics,
       last_updated: repoData.updated_at,
       status: "pending",
-      submitter_email: email || null,
+      submitter_email: email || "",
       wants_featured: wantsFeatured,
       submission_attribution: attribution,
     }).select("id").maybeSingle();
