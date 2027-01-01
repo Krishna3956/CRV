@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Star, GitBranch, Calendar, ExternalLink, BadgeCheck } from "lucide-react";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
@@ -77,11 +77,15 @@ export async function generateMetadata({
   // has never crawled these pages, so noindex loses nothing and stops it
   // spending the little crawl budget the domain has on empty ones.
   const indexable = listingIsIndexable({ description: tool.description, stars: tool.stars });
+  // A page served at a non-canonical slug is the same listing at a second
+  // address: keep it out of the index and point the crawler at the canonical
+  // one, which the alternates entry below already does.
+  const canonicalAddress = name === slug;
   return {
     title,
     description: desc,
     alternates: { canonical },
-    robots: indexable ? undefined : { index: false, follow: true },
+    robots: indexable && canonicalAddress ? undefined : { index: false, follow: true },
     openGraph: {
       title: `${repo}, MCP server`,
       description: desc,
@@ -112,8 +116,16 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
   const tool = await getToolByName(name);
   if (!tool) notFound();
 
+  // A short slug (the bare repo name, with no owner prefix) used to be sent to
+  // its canonical address with a 308 from here. On this route that redirect is
+  // emitted twice during the on-demand render that creates a page: the first
+  // visitor of any short slug got one malformed Location,
+  // "/tool/owner--repo,/tool/owner--repo", which 404s, and Cloudflare then
+  // cached it for five minutes. Later hits were fine, so the breakage landed
+  // exactly on the people following an old bookmark or an outside link. Serve
+  // the listing in place instead - one render, no Location to merge - and keep
+  // the two addresses apart with the canonical link and a noindex below.
   const canonicalSlug = toolSlug(tool.github_url, tool.repo_name || name);
-  if (name !== canonicalSlug) permanentRedirect(`/tool/${encodeURIComponent(canonicalSlug)}`);
 
   const owner = ownerFromUrl(tool.github_url);
   const displayName = tool.repo_name || name;
