@@ -165,6 +165,34 @@ export async function getNewestTools(limit = 60): Promise<McpTool[]> {
   return withDisplayCategories(keep((data as McpTool[]) || []));
 }
 
+/**
+ * Every live listing that carries this bare repo name.
+ *
+ * A bare name is not an address: dozens of repositories are called
+ * "filesystem", "server" or "mcp". The listing page uses this to show the
+ * visitor the candidates instead of silently serving one owner's tool, and to
+ * keep a plain 404 for a name that nothing carries.
+ */
+export async function findToolsByRepoName(name: string, limit = 12): Promise<McpTool[]> {
+  const supabase = getSupabase();
+  if (!supabase) return [];
+  const repoName = (name || "").trim();
+  if (!repoName || isBlocked(repoName)) return [];
+  // The visitor's text goes into an ILIKE pattern, so the wildcards have to be
+  // escaped or "/tool/%" would list the whole directory.
+  const escaped = repoName.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+  const { data, error } = await supabase
+    .from("mcp_tools")
+    .select(FIELDS)
+    .in("status", ["approved", "pending"])
+    .ilike("repo_name", escaped)
+    .order("stars", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: true })
+    .limit(limit);
+  if (error || !data) return [];
+  return withDisplayCategories(keep(data as McpTool[]));
+}
+
 /* A miss is thrown rather than returned so the cache layer never keeps it. */
 const TOOL_MISS = "repository tool not found";
 class ToolNotFound extends Error {
