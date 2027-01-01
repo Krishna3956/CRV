@@ -42,6 +42,10 @@ export async function proxy(request: NextRequest) {
   // here instead of being redirected away from the host the visitor asked for.
   if (process.env.NODE_ENV !== "production" || !MARKETING_HOSTS.has(host) || marketingHomepage || oauthEndpoint) {
     let response = NextResponse.next({ request });
+    // TEMPORARY marker: proves which of the two proxy files Next actually
+    // loads. Root copy says "root"; src/proxy.ts carries no marker. Remove
+    // together with the dead copy once the answer is known.
+    response.headers.set("x-trackmcp-proxy-copy", "root");
     const cookieOptions = host.endsWith(".trackmcp.com") || host === "trackmcp.com"
       ? { domain: ".trackmcp.com", path: "/", sameSite: "lax" as const, secure: true }
       : undefined;
@@ -62,6 +66,7 @@ export async function proxy(request: NextRequest) {
       },
     });
     await supabase.auth.getUser();
+    response.headers.set("x-trackmcp-proxy-copy", "root");
     return response;
   }
 
