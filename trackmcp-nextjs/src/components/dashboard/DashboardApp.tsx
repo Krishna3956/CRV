@@ -2309,9 +2309,21 @@ export default withTrackMCP(server, {
 });`;
 
   const copySnippet = () => {
-    void navigator.clipboard?.writeText(setupSnippet).then(
-      () => setSnippetCopied(true),
-      () => setSnippetCopied(false),
+    const write = navigator.clipboard?.writeText(setupSnippet);
+    if (!write) {
+      setSnippetCopied(false);
+      trackActivationEvent("api_key_copy_failed", { copy_method: "snippet_with_key" });
+      return;
+    }
+    void write.then(
+      () => {
+        setSnippetCopied(true);
+        trackActivationEvent("api_key_copied", { copy_method: "snippet_with_key" });
+      },
+      () => {
+        setSnippetCopied(false);
+        trackActivationEvent("api_key_copy_failed", { copy_method: "snippet_with_key" });
+      },
     );
   };
 
