@@ -16,7 +16,26 @@ const CARD = {
   version: "0.1.0",
   websiteUrl: "https://trackmcp.com",
   repository: { url: "https://github.com/Krishna3956/CRV", source: "github" },
-  remotes: [{ type: "streamable-http", url: "https://trackmcp.com/api/mcp" }],
+  remotes: [
+    {
+      type: "streamable-http",
+      url: "https://trackmcp.com/api/mcp",
+      // Declaring the header is what lets a directory show the auth type
+      // instead of "Unknown": PulseMCP reads endpoints and auth from this card.
+      headers: [
+        {
+          name: "Authorization",
+          value: "Bearer {trackmcp_api_key}",
+          description: "TrackMCP workspace API key, sent as a bearer token.",
+          variables: {
+            trackmcp_api_key: {
+              description: "Your TrackMCP workspace API key. Dashboard, Setup, Connection keys.",
+            },
+          },
+        },
+      ],
+    },
+  ],
 };
 
 export function GET() {
