@@ -7,6 +7,7 @@ import { safeAuthNext } from "@/lib/auth/redirect";
 // the container's internal bind address (http://0.0.0.0:8080), which would leak
 // into redirect URLs. Override with NEXT_PUBLIC_SITE_URL for local dev.
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://app.trackmcp.com";
+export const OAUTH_SIGNUP_COOKIE = "trackmcp_oauth_signup";
 const AUTH_ERROR_CODES = new Set(["access_denied", "provider_error", "link_unavailable", "sign_in_failed"]);
 
 function redirectToSignIn(errorCode: string, next: string) {
@@ -32,7 +33,24 @@ export async function GET(request: Request) {
   const successResponse = NextResponse.redirect(destination, {
     headers: { "cache-control": "no-store" },
   });
-  const { error } = await (await getSupabaseServer(successResponse)).auth.exchangeCodeForSession(code);
+  const { data, error } = await (await getSupabaseServer(successResponse)).auth.exchangeCodeForSession(code);
+  if (!error) {
+    // Social sign-up never passes through /signin's finishAuth, so the sign_up
+    // event used to exist only on the email path that nobody uses. Mark the
+    // freshly created account here, where the session is finally known, and let
+    // the client fire the event once the landing page has gtag.
+    const user = data?.user;
+    const createdAt = user?.created_at ? Date.parse(user.created_at) : Number.NaN;
+    const isNewAccount = Number.isFinite(createdAt) && Date.now() - createdAt < 5 * 60_000;
+    if (isNewAccount) {
+      const provider = typeof user?.app_metadata?.provider === "string" ? user.app_metadata.provider : "oauth";
+      successResponse.cookies.set(OAUTH_SIGNUP_COOKIE, provider, {
+        maxAge: 300,
+        path: "/",
+        sameSite: "lax",
+      });
+    }
+  }
   if (error) {
     const message = error.message.toLowerCase();
     const errorCode = message.includes("code verifier") || message.includes("pkce")
