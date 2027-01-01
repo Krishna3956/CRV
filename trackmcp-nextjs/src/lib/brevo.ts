@@ -159,10 +159,11 @@ export async function notifyBrevoOwnerSubmission({
   discoverySource,
   submittedAt,
 }: BrevoOwnerNotification): Promise<{ ok: boolean }> {
-  // The founder copy is off unless switched on. Submitters still get their own
-  // confirmation through the other relay; this one only ever mailed him, and he
-  // asked for it to stop. Set TRACKMCP_FOUNDER_NOTIFY=on to bring it back.
-  if (process.env.TRACKMCP_FOUNDER_NOTIFY !== "on") return { ok: true };
+  // Rows we create ourselves are skipped one level up, by the internal-submitter
+  // check in the submit route, which knows the submitter's address. A global
+  // switch cannot make that distinction: it silenced every submission, so a
+  // real outside submitter stopped reaching the owner on 31 Dec 2026 while the
+  // route still looked healthy.
   const endpoint = process.env.BREVO_OWNER_NOTIFY_FORM_URL || DEFAULT_BREVO_OWNER_NOTIFY_FORM_URL;
 
   try {
