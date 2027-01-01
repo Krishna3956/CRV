@@ -566,6 +566,49 @@ jobs:
               if [[ "$unverified" == "1" ]]; then
                 echo "::warning::At least one discovery URL could not be verified from CI (WAF or origin error). Check it in a browser before trusting it."
               fi
+              # A GET on /api/mcp proves the path is routed, not that the MCP
+              # route is alive: the route answered 200 for a whole release while
+              # the streamable transport was broken. A JSON-RPC tools/call with
+              # no credential is the one request that exercises the real handler,
+              # and the correct answer is a 401 carrying the metadata pointer.
+              mcp_alive=0
+              for mcp_attempt in 1 2 3 4; do
+                mcp_code=$(curl --silent --show-error --max-time 30 --output /tmp/mcp-body.json --dump-header /tmp/mcp-headers.txt --write-out '%{http_code}' \
+                  -X POST "https://trackmcp.com/api/mcp" \
+                  -H 'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+                  -H 'content-type: application/json' \
+                  -H 'accept: application/json, text/event-stream' \
+                  --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"failing_tools","arguments":{}}}' || true)
+                case "$mcp_code" in
+                  401)
+                    if grep -qi 'resource_metadata="https://trackmcp\.com/\.well-known/oauth-protected-resource"' /tmp/mcp-headers.txt; then
+                      echo "ok         /api/mcp answers an unauthenticated tools/call with 401 and the metadata pointer"
+                      mcp_alive=1
+                      break
+                    fi
+                    echo "Attempt $mcp_attempt: /api/mcp answered 401 without the metadata pointer; retrying."
+                    ;;
+                  403|429)
+                    echo "::warning::/api/mcp CHECK DID NOT RUN: the edge answered $mcp_code, so this deploy proves nothing about the MCP route. Verify it by hand before trusting it."
+                    mcp_alive=1
+                    break
+                    ;;
+                  503)
+                    # 503 is the failure this check exists for: the origin is up
+                    # enough to answer but the MCP surface is not serving. It is
+                    # retried and then fails the release, never waved through.
+                    echo "Attempt $mcp_attempt: /api/mcp answered 503 to an unauthenticated tools/call; retrying."
+                    ;;
+                  *)
+                    echo "Attempt $mcp_attempt: /api/mcp answered $mcp_code to an unauthenticated tools/call; retrying."
+                    ;;
+                esac
+                sleep 15
+              done
+              if [[ "$mcp_alive" != "1" ]]; then
+                echo "::error::/api/mcp did not answer an unauthenticated tools/call with a 401 carrying the OAuth metadata pointer after 4 attempts (last http=$mcp_code). Either the route is not serving or it no longer publishes the metadata pointer, so a client that needs a credential cannot discover the authorization server."
+                exit 1
+              fi
               exit 0
             fi
             echo "Attempt $attempt: discovery URLs still stale, retrying."
