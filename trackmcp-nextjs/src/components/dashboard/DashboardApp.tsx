@@ -2294,7 +2294,26 @@ function ConnectionKeyDialog({
   onDismiss: () => void;
 }) {
   const [acknowledged, setAcknowledged] = useState(false);
+  const [snippetCopied, setSnippetCopied] = useState(false);
   const dismissRef = useRef<HTMLButtonElement | null>(null);
+
+  // The key is only ever visible in this dialog, so this is the one place a
+  // ready-to-paste snippet can carry it. Ten of twelve keys never sent an
+  // event; the gap is between copying a key and getting it into the server.
+  const setupSnippet = `import { withTrackMCP } from "@trackmcp/sdk";
+
+export default withTrackMCP(server, {
+  apiKey: "${apiKey}",
+  service: "my-mcp-server",
+  environment: "production",
+});`;
+
+  const copySnippet = () => {
+    void navigator.clipboard?.writeText(setupSnippet).then(
+      () => setSnippetCopied(true),
+      () => setSnippetCopied(false),
+    );
+  };
 
   // A brand-new key cannot be recovered. Warn before the browser drops it on a
   // reload, close or back navigation while it is still on screen.
@@ -2344,6 +2363,23 @@ function ConnectionKeyDialog({
             {copied ? <Check size={13} className="text-brand-strong" aria-hidden="true" /> : <Clipboard size={13} aria-hidden="true" />}
             {copied ? "Copied" : "Copy key"}
           </button>
+        </div>
+        <div className="mt-4 rounded-lg border border-line bg-paper p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-ink">Paste this into your server</p>
+            <button
+              type="button"
+              onClick={copySnippet}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              {snippetCopied ? <Check size={13} className="text-brand-strong" aria-hidden="true" /> : <Clipboard size={13} aria-hidden="true" />}
+              {snippetCopied ? "Copied" : "Copy snippet"}
+            </button>
+          </div>
+          <pre className="mt-2 overflow-x-auto rounded bg-white p-2 font-mono text-[11px] leading-relaxed text-ink">{setupSnippet}</pre>
+          <p className="mt-2 text-xs leading-relaxed text-muted">
+            Restart the server, then make one real tool call. Setup changes to &ldquo;First server activity verified&rdquo; on its own, so there is nothing else to click.
+          </p>
         </div>
         <label className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-body">
           <input
