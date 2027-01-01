@@ -10,6 +10,7 @@ import { LanguageSuggestion } from "@/components/LanguageSuggestion";
 import { TranslationRuntime } from "@/components/TranslationRuntime";
 import { PostHogIdentity } from "@/components/PostHogIdentity";
 import { MarketingAttributionTracker } from "@/components/MarketingAttributionTracker";
+import { OAuthSignupEvent } from "@/components/OAuthSignupEvent";
 import { FontshareLoader } from "@/components/FontshareLoader";
 import { serializeJsonLd, SITE_DESCRIPTION, SITE_JSON_LD, SITE_URL, DEFAULT_IMAGE } from "@/lib/seo";
 import "./globals.css";
@@ -94,6 +95,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
         <ScrollToTop />
         <PostHogIdentity />
         <MarketingAttributionTracker />
+        <OAuthSignupEvent />
         <FontshareLoader />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(SITE_JSON_LD) }} />
         {children}
