@@ -7,8 +7,9 @@ import { Footer } from "@/components/Footer";
 import { PageFrame } from "@/components/PageFrame";
 import { MarkdownRenderer } from "@/components/repository/MarkdownRenderer";
 import { ToolCard } from "@/components/repository/ToolCard";
-import { getToolByName, getReadme, getTopTools, relatedTools } from "@/lib/repository/queries";
+import { findToolsByRepoName, getToolByName, getReadme, getTopTools, relatedTools } from "@/lib/repository/queries";
 import { ownerFromUrl, repoPathFromUrl, toolSlug } from "@/lib/repository/types";
+import type { McpTool } from "@/lib/repository/types";
 import { cleanToolSlugParam } from "@/lib/repository/tool-slug-param";
 import { extractHeadings, shouldShowToc, generateTocSchema } from "@/lib/repository/toc";
 import { TableOfContents } from "@/components/repository/TableOfContents";
@@ -54,6 +55,17 @@ export async function generateMetadata({
   const name = cleanToolSlugParam(rawName);
   const tool = await getToolByName(name);
   if (!tool) {
+    // A bare name can belong to several repositories. That page lists them, so
+    // it is a real page with a real title; only a name nothing carries is a 404.
+    const candidates = await findToolsByRepoName(name);
+    if (candidates.length > 1) {
+      return pageMeta({
+        title: `${name}: which MCP server did you mean? | TrackMCP`,
+        description: `${candidates.length} MCP servers in the TrackMCP directory are called ${name}. Pick the repository you meant.`,
+        path: `/tool/${encodeURIComponent(name)}`,
+        index: false,
+      });
+    }
     return pageMeta({
       title: "Tool not found | TrackMCP",
       description: "The requested MCP server could not be found in the TrackMCP directory.",
@@ -102,6 +114,52 @@ export async function generateMetadata({
   };
 }
 
+/*
+ * A bare repo name that more than one listing carries. The visitor gets the
+ * candidates with owner and description, so they can pick, instead of a 404 or
+ * whichever tool happened to have the most stars.
+ */
+function AmbiguousListing({ name, tools }: { name: string; tools: McpTool[] }) {
+  return (
+    <>
+      <Nav />
+      <main className="flex-1">
+        <PageFrame>
+          <div className="mx-auto max-w-3xl px-6 py-16">
+            <Link
+              href="/repository"
+              className="inline-flex items-center gap-2 text-[13.5px] text-muted transition-colors hover:text-ink"
+            >
+              <ArrowLeft size={15} />
+              All tools
+            </Link>
+            <h1 className="mt-6 text-[26px] font-semibold leading-tight text-ink">
+              More than one listing is called &ldquo;{name}&rdquo;
+            </h1>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              {tools.length} repositories in the directory share that name. Pick the one you meant.
+            </p>
+            <div className="mt-8 grid grid-cols-1 gap-4">
+              {tools.map((tool) => (
+                <ToolCard
+                  key={tool.id}
+                  name={tool.repo_name || name}
+                  description={tool.description || ""}
+                  stars={tool.stars || 0}
+                  githubUrl={tool.github_url}
+                  language={tool.language || undefined}
+                  topics={tool.topics || undefined}
+                />
+              ))}
+            </div>
+          </div>
+        </PageFrame>
+      </main>
+      <Footer />
+    </>
+  );
+}
+
 export default async function ToolPage({ params }: { params: Promise<{ name: string }> }) {
   const { name: rawName } = await params;
   // A link pasted into prose arrives with the sentence's punctuation attached.
@@ -114,7 +172,14 @@ export default async function ToolPage({ params }: { params: Promise<{ name: str
   const name = cleanToolSlugParam(rawName);
   traceTool("tool-entry", { slug: name });
   const tool = await getToolByName(name);
-  if (!tool) notFound();
+  if (!tool) {
+    // Several owners publish a repository under the same name, so the bare name
+    // is not an address. Show the candidates rather than picking one (which is
+    // what this used to do, by stars) or answering 404 to a real listing.
+    const candidates = await findToolsByRepoName(name);
+    if (candidates.length > 1) return <AmbiguousListing name={name} tools={candidates} />;
+    notFound();
+  }
 
   // A short slug (the bare repo name, with no owner prefix) used to be sent to
   // its canonical address with a 308 from here. On this route that redirect is
