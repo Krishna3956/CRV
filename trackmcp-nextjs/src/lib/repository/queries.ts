@@ -208,9 +208,16 @@ const getCachedToolRow = unstable_cache(
       if (result.data && !isBlocked((result.data as McpTool).repo_name, { status: (result.data as McpTool).status })) return result.data as McpTool;
     }
 
-    // Legacy and short links: /tool/<repo_name> resolves to the row, and the
-    // page redirects to its canonical slug. The old fallback compared the
-    // whole "owner--repo" slug against repo_name, so it never matched.
+    // Legacy and short links: /tool/<repo_name> resolves to the row. The old
+    // fallback compared the whole "owner--repo" slug against repo_name, so it
+    // never matched.
+    //
+    // A bare name is only resolved when exactly one live listing carries it.
+    // Several repositories share a name (there are "mcp-server" forks under
+    // dozens of owners), and the first row by stars is not an answer to
+    // "/tool/mcp-server": it silently served one owner's tool at another
+    // owner's link. Ask for two rows and treat two as a miss, so the caller
+    // 404s instead of guessing.
     const repoName = githubPath ? githubPath.repo : decoded;
     if (!isBlocked(repoName)) {
       const result = await supabase
@@ -219,10 +226,12 @@ const getCachedToolRow = unstable_cache(
         .in("status", ["approved", "pending"])
         .ilike("repo_name", repoName)
         .order("stars", { ascending: false, nullsFirst: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(2);
       if (result.error) throw new Error("repository tool lookup failed");
-      if (result.data && !isBlocked((result.data as McpTool).repo_name, { status: (result.data as McpTool).status })) return result.data as McpTool;
+      const rows = ((result.data as McpTool[] | null) || []).filter(
+        (row) => !isBlocked(row.repo_name, { status: row.status }),
+      );
+      if (rows.length === 1) return rows[0];
     }
 
     throw new ToolNotFound(decoded);
