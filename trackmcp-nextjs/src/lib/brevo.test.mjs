@@ -198,8 +198,12 @@ test("our own addresses are recognised so they do not ring the owner", () => {
   assert.equal(isInternalSubmitterEmail("krishna@"), false);
 });
 
-test("no founder mail is posted when the founder copy is off", async () => {
+test("founder mail is posted for an outside submitter with no switch set", async () => {
+  // The switch that used to sit here silenced every submission, not just the
+  // rows we create ourselves, so a real submitter stopped reaching the owner.
+  // Internal submissions are skipped by the route, which knows the address.
   delete process.env.TRACKMCP_FOUNDER_NOTIFY;
+  delete process.env.BREVO_OWNER_NOTIFY_FORM_URL;
   let called = false;
   globalThis.fetch = async () => {
     called = true;
@@ -207,5 +211,5 @@ test("no founder mail is posted when the founder copy is off", async () => {
   };
 
   assert.deepEqual(await notifyBrevoOwnerSubmission(notification), { ok: true });
-  assert.equal(called, false);
+  assert.equal(called, true);
 });
