@@ -189,6 +189,35 @@ async function isToolCall(request: Request) {
   }
 }
 
+const ACCEPTS_EVENT_STREAM = /text\/event-stream/i;
+const ACCEPTS_JSON = /application\/json/i;
+
+/**
+ * Pull the single JSON-RPC message out of an SSE body. Returns null when the
+ * body does not contain exactly the shape we can safely re-serve as JSON, so a
+ * real failure is never masked by this path.
+ */
+function singleMessageFromEventStream(body: string): unknown | null {
+  const payloads: string[] = [];
+  for (const block of body.split(/\r?\n\r?\n/)) {
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n")
+      .trim();
+    if (data) payloads.push(data);
+  }
+  if (payloads.length === 0) return null;
+  try {
+    // The last message is the response for the request; earlier ones, if any,
+    // are notifications the client did not ask for.
+    return JSON.parse(payloads[payloads.length - 1]) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 async function handle(request: Request) {
   if (request.method === "POST" && !hasCredential(request) && (await isToolCall(request))) {
     return unauthorized(request);
@@ -196,7 +225,30 @@ async function handle(request: Request) {
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   const server = buildServer(request);
   await server.connect(transport);
-  return transport.handleRequest(request);
+
+  const accept = request.headers.get("accept") ?? "";
+  const jsonOnlyClient =
+    request.method === "POST" && ACCEPTS_JSON.test(accept) && !ACCEPTS_EVENT_STREAM.test(accept);
+  if (!jsonOnlyClient) return transport.handleRequest(request);
+
+  // Replay the same request with a permissive Accept header, then convert the
+  // single streamed message back to application/json.
+  const body = await request.text();
+  const headers = new Headers(request.headers);
+  headers.set("accept", "application/json, text/event-stream");
+  const streamed = await transport.handleRequest(new Request(request.url, { method: request.method, headers, body }));
+
+  const contentType = streamed.headers.get("content-type") ?? "";
+  if (!streamed.ok || !streamed.body || !contentType.includes("text/event-stream")) {
+    // A 401, a 406 or any other error passes through untouched.
+    return streamed;
+  }
+  const message = singleMessageFromEventStream(await streamed.text());
+  if (message === null) return streamed;
+  return new Response(JSON.stringify(message), {
+    status: 200,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
 }
 
 export { handle as GET, handle as POST, handle as DELETE };
