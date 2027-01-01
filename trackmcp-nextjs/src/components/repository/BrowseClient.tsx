@@ -79,6 +79,7 @@ export function BrowseClient({
   initialNextOffset = 0,
   trendingToolIds,
   categoryCounts = {},
+  newestTools = [],
 }: {
   initialTools: McpTool[];
   totalCount: number;
@@ -87,6 +88,12 @@ export function BrowseClient({
   initialNextOffset?: number;
   trendingToolIds?: string[];
   categoryCounts?: Record<string, number>;
+  /**
+   * The newest accepted listings, shown above the popularity grid. Without it a
+   * listing submitted today has zero stars and sits at the bottom of the whole
+   * directory, which reads as "my submission never appeared".
+   */
+  newestTools?: McpTool[];
 }) {
   const [input, setInput] = useState(initialQuery);
   const [sortBy, setSortBy] = useState("stars");
@@ -402,6 +409,33 @@ export function BrowseClient({
 
       {/* directory */}
       <section className="mx-auto max-w-6xl px-6 py-8">
+        {newestTools.length > 0 && !q && category === "all" && sortBy === "stars" && (
+          <div className="mb-10">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 className="text-[16px] font-semibold text-ink">Just added</h2>
+              <Link
+                href="/new"
+                className="text-[13px] text-muted underline transition-colors hover:text-ink"
+              >
+                See everything new
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {newestTools.map((t) => (
+                <ToolCard
+                  key={`new-${t.id}`}
+                  name={t.repo_name || "Unknown"}
+                  description={t.description || ""}
+                  stars={t.stars || 0}
+                  githubUrl={t.github_url}
+                  language={t.language || undefined}
+                  topics={t.topics || undefined}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
             <p className="text-[18px] font-semibold text-ink">
