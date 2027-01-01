@@ -4,7 +4,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { PageFrame } from "@/components/PageFrame";
 import { BrowseClient } from "@/components/repository/BrowseClient";
-import { BROWSE_INITIAL_SIZE, getCategoryCounts, getTopTools, getToolCount } from "@/lib/repository/queries";
+import { BROWSE_INITIAL_SIZE, getCategoryCounts, getNewestTools, getTopTools, getToolCount } from "@/lib/repository/queries";
 
 export const metadata: Metadata = pageMeta({
   title: "MCP Server Directory and Repository | TrackMCP",
@@ -25,11 +25,14 @@ export default async function RepositoryPage({
   // getToolCount and getCategoryCounts read the same cached catalog summary,
   // so the per-category totals cost nothing extra here. Without them a category
   // larger than the 500-row load cap could only say "500+".
-  const [tools, count, trendingTools, categoryCounts] = await Promise.all([
+  const [tools, count, trendingTools, categoryCounts, newestTools] = await Promise.all([
     getTopTools(BROWSE_INITIAL_SIZE),
     getToolCount(),
     getTopTools(5),
     getCategoryCounts(),
+    // Six newest accepted listings for the "Just added" strip. A brand-new row
+    // has no stars, so popularity order alone hides it at the bottom of 18,000.
+    getNewestTools(6),
   ]);
   const params = await searchParams;
   const initialQuery = typeof params.q === "string" ? params.q : "";
@@ -50,6 +53,7 @@ export default async function RepositoryPage({
             // total comes from. Empty only if the summary could not be read,
             // and the browse view falls back to "500+" rather than inventing one.
             categoryCounts={categoryCounts}
+            newestTools={newestTools}
           />
         </PageFrame>
       </main>
