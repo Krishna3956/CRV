@@ -63,4 +63,16 @@ export const editorial2026Enrichment: Record<string, Enrichment> = {
       note("Check the failure shape", "Cold starts and platform timeouts show up as latency and edge errors, not as tool errors, so a tool-error dashboard will look healthy while users wait.", 21),
     ],
   },
+  "mcp-tool-call-cancellation": {
+    art: "cancel-stream",
+    takeaways: [
+      "Cancellation is defined per transport: closing the response stream on Streamable HTTP, a notifications/cancelled notification on stdio.",
+      "A server receiving cancellation should stop, free resources, and send no response, and it may ignore one that arrives after the work finished.",
+      "The signal stops the client waiting, not the work: idempotent writes and a commit at the end are what protect a cancelled call from becoming a duplicate one.",
+    ],
+    inserts: [
+      fig("cancel-stream", "The same cancellation looks like two different events: a notification carrying a request id on stdio, and a closed stream on Streamable HTTP.", 8),
+      note("What a cancel does not do", "It does not roll anything back. If the write already committed, the caller has an answer they did not wait for and will probably retry, so deduplicate on an id the caller supplies.", 19),
+    ],
+  },
 };

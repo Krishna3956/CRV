@@ -79,6 +79,7 @@ export type ArtKey =
   | "rate-budget"
   | "result-size"
   | "serverless"
+  | "cancel-stream"
   | "default";
 
 const C = {
@@ -1031,6 +1032,40 @@ function Serverless() {
   );
 }
 
+function CancelStream() {
+  return (
+    <>
+      <Bg />
+      <text x="44" y="46" fontFamily="system-ui" fontSize="11" fill={C.muted}>stdio</text>
+      <rect x="44" y="56" width="132" height="40" rx="8" fill={C.white} stroke={C.line} strokeWidth="1.5" />
+      <text x="110" y="81" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.ink}>tools/call id 7</text>
+      <path d="M184 76 H218" stroke={C.red} strokeWidth="2" />
+      <path d="M218 76 l-7 -4 v8 z" fill={C.red} />
+      <rect x="226" y="56" width="210" height="40" rx="8" fill={C.redSoft} stroke={C.red} strokeWidth="1.5" />
+      <text x="331" y="74" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.red}>notifications/cancelled</text>
+      <text x="331" y="88" textAnchor="middle" fontFamily="monospace" fontSize="9" fill={C.red}>request id + reason</text>
+
+      <line x1="44" y1="120" x2="436" y2="120" stroke={C.line} strokeWidth="1.5" strokeDasharray="4 4" />
+
+      <text x="44" y="150" fontFamily="system-ui" fontSize="11" fill={C.muted}>streamable http</text>
+      <rect x="44" y="160" width="132" height="40" rx="8" fill={C.white} stroke={C.line} strokeWidth="1.5" />
+      <text x="110" y="185" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.ink}>open stream</text>
+      <path d="M184 180 H212" stroke={C.ink} strokeWidth="2" strokeDasharray="3 3" />
+      <path d="M212 180 l-6 -4 v8 z" fill={C.ink} />
+      <g stroke={C.red} strokeWidth="2.5">
+        <path d="M222 168 l14 14" />
+        <path d="M236 168 l-14 14" />
+      </g>
+      <rect x="252" y="160" width="184" height="40" rx="8" fill={C.brandSoft} stroke={C.brand} strokeWidth="1.5" />
+      <text x="344" y="178" textAnchor="middle" fontFamily="monospace" fontSize="10" fill={C.brandStrong}>stream closed</text>
+      <text x="344" y="192" textAnchor="middle" fontFamily="monospace" fontSize="9" fill={C.brandStrong}>= cancel, no message</text>
+
+      <rect x="44" y="212" width="392" height="18" rx="6" fill={C.white} stroke={C.line} strokeWidth="1" />
+      <text x="240" y="224" textAnchor="middle" fontFamily="system-ui" fontSize="9.5" fill={C.body}>server: stop the work, free resources, send no response</text>
+    </>
+  );
+}
+
 function Default() {
   return (
     <>
@@ -1058,6 +1093,7 @@ const SCENES: Record<ArtKey, () => React.ReactElement> = {
   "rate-budget": RateBudget,
   "result-size": ResultSize,
   serverless: Serverless,
+  "cancel-stream": CancelStream,
   latency: Latency,
   schema: Schema,
   layers: Layers,
