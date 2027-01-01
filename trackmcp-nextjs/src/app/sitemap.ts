@@ -42,6 +42,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE}/top-mcp`, changeFrequency: "weekly", priority: 0.7 },
     { url: `${BASE}/categories`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${BASE}/submit-mcp`, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${BASE}/where-to-submit-your-mcp-server`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${BASE}/contact`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${BASE}/about`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${BASE}/track-mcp`, changeFrequency: "monthly", priority: 0.7 },
