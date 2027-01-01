@@ -16,6 +16,7 @@ export function ToolCard({
   language,
   topics,
   isTrending,
+  showOwner = false,
 }: {
   name: string;
   description: string;
@@ -24,6 +25,12 @@ export function ToolCard({
   language?: string;
   topics?: string[];
   isTrending?: boolean;
+  /**
+   * Print the owner handle next to the name. Off in a grid, where the avatar is
+   * enough; on when several cards carry the same repository name and the owner
+   * is the only thing telling them apart.
+   */
+  showOwner?: boolean;
 }) {
   const owner = ownerFromUrl(githubUrl);
   return (
@@ -48,6 +55,9 @@ export function ToolCard({
             />
           )}
           <span className="truncate text-[16px] font-medium text-ink">{name}</span>
+          {showOwner && owner && (
+            <span className="shrink-0 text-[13px] text-muted">@{owner}</span>
+          )}
         </div>
         {isTrending ? (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-medium text-brand-strong">

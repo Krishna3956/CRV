@@ -149,6 +149,9 @@ function AmbiguousListing({ name, tools }: { name: string; tools: McpTool[] }) {
                   githubUrl={tool.github_url}
                   language={tool.language || undefined}
                   topics={tool.topics || undefined}
+                  // Two cards called "filesystem" are told apart by the owner,
+                  // not by the avatar alone.
+                  showOwner
                 />
               ))}
             </div>
