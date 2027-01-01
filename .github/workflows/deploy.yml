@@ -588,10 +588,16 @@ jobs:
                     fi
                     echo "Attempt $mcp_attempt: /api/mcp answered 401 without the metadata pointer; retrying."
                     ;;
-                  403|429|503)
-                    echo "::warning::/api/mcp could not be verified from CI (http=$mcp_code, WAF or origin not answering)."
+                  403|429)
+                    echo "::warning::/api/mcp CHECK DID NOT RUN: the edge answered $mcp_code, so this deploy proves nothing about the MCP route. Verify it by hand before trusting it."
                     mcp_alive=1
                     break
+                    ;;
+                  503)
+                    # 503 is the failure this check exists for: the origin is up
+                    # enough to answer but the MCP surface is not serving. It is
+                    # retried and then fails the release, never waved through.
+                    echo "Attempt $mcp_attempt: /api/mcp answered 503 to an unauthenticated tools/call; retrying."
                     ;;
                   *)
                     echo "Attempt $mcp_attempt: /api/mcp answered $mcp_code to an unauthenticated tools/call; retrying."
@@ -600,7 +606,7 @@ jobs:
                 sleep 15
               done
               if [[ "$mcp_alive" != "1" ]]; then
-                echo "::error::/api/mcp did not answer an unauthenticated tools/call with a 401 carrying the OAuth metadata pointer. A client that needs a credential cannot discover the authorization server, and a dead MCP route would ship silently."
+                echo "::error::/api/mcp did not answer an unauthenticated tools/call with a 401 carrying the OAuth metadata pointer after 4 attempts (last http=$mcp_code). Either the route is not serving or it no longer publishes the metadata pointer, so a client that needs a credential cannot discover the authorization server."
                 exit 1
               fi
               exit 0
