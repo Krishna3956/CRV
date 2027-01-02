@@ -66,8 +66,10 @@ codex mcp login trackmcp`}</Code>
         product&apos;s own insights.
       </Para>
       <Para>
-        Every tool takes one optional argument, <Inline>days</Inline>, between 1 and 90,
-        default 7.
+        Every tool takes one optional argument, <Inline>days</Inline>, between 1 and 90.
+        Each tool has its own default window: <Inline>failing_tools</Inline> and{" "}
+        <Inline>workflow_completion</Inline> use 7 days, <Inline>unused_tools</Inline> and{" "}
+        <Inline>clients_calling</Inline> use 30, and <Inline>what_changed</Inline> uses 14.
       </Para>
     </DocSection>
 
