@@ -25,6 +25,11 @@ export default function McpDocsPage() {
         read-only, it reads only the workspace that owns the token you connect with,
         and it never writes.
       </Para>
+      <Para>
+        The public page, <Inline>/mcp-server</Inline>, is the short version: what the
+        five tools return, one-line setup for each client, and the questions people
+        actually ask. This page is the reference.
+      </Para>
     </DocSection>
 
     <DocSection title="Connect it">

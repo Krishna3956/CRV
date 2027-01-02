@@ -10,6 +10,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${BASE}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${BASE}/features`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${BASE}/mcp-server`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${BASE}/mcp-server-analytics`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${BASE}/mcp-server-analytics/quickstart`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${BASE}/mcp-server-analytics/compare`, changeFrequency: "monthly", priority: 0.7 },
