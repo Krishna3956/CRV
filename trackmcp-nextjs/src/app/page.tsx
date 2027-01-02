@@ -478,12 +478,17 @@ export default withTrackMCP(server, {
                   <code>codex mcp add trackmcp --url https://trackmcp.com/api/mcp</code>
                 </pre>
               </div>
-              <a
-                href="/docs/mcp"
-                className="mt-6 inline-flex items-center gap-1.5 font-medium text-brand-strong hover:underline"
-              >
-                Read the docs <span aria-hidden>&rarr;</span>
-              </a>
+              <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+                <a
+                  href="/mcp-server"
+                  className="inline-flex items-center gap-1.5 font-medium text-brand-strong hover:underline"
+                >
+                  What the server can answer <span aria-hidden>&rarr;</span>
+                </a>
+                <a href="/docs/mcp" className="font-medium text-muted hover:text-ink hover:underline">
+                  Read the docs
+                </a>
+              </div>
             </Reveal>
           </div>
         </section>
