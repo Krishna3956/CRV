@@ -191,6 +191,7 @@ async function isToolCall(request: Request) {
 
 const ACCEPTS_EVENT_STREAM = /text\/event-stream/i;
 const ACCEPTS_JSON = /application\/json/i;
+const ACCEPTS_ANY = /(\*\/\*|application\/\*)/i;
 
 /**
  * Pull the single JSON-RPC message out of an SSE body. Returns null when the
@@ -218,6 +219,17 @@ function singleMessageFromEventStream(body: string): unknown | null {
   }
 }
 
+/** How to answer a POST with the given Accept header. */
+function planFor(method: string, accept: string): "passthrough" | "json" | "stream" {
+  if (method !== "POST") return "passthrough";
+  const wantsStream = ACCEPTS_EVENT_STREAM.test(accept);
+  const wantsJson = ACCEPTS_JSON.test(accept) || ACCEPTS_ANY.test(accept) || accept.trim() === "";
+  // The spec's header pair (both), or a client that will take neither of the
+  // two media types we serve (neither): the transport answers, unchanged.
+  if (wantsStream === wantsJson) return "passthrough";
+  return wantsJson ? "json" : "stream";
+}
+
 async function handle(request: Request) {
   if (request.method === "POST" && !hasCredential(request) && (await isToolCall(request))) {
     return unauthorized(request);
@@ -226,13 +238,15 @@ async function handle(request: Request) {
   const server = buildServer(request);
   await server.connect(transport);
 
-  const accept = request.headers.get("accept") ?? "";
-  const jsonOnlyClient =
-    request.method === "POST" && ACCEPTS_JSON.test(accept) && !ACCEPTS_EVENT_STREAM.test(accept);
-  if (!jsonOnlyClient) return transport.handleRequest(request);
+  // GET and DELETE keep the unchanged behaviour: GET opens the notification
+  // stream, DELETE ends the session, and neither has a body to replay.
+  if (request.method !== "POST") return transport.handleRequest(request);
 
-  // Replay the same request with a permissive Accept header, then convert the
-  // single streamed message back to application/json.
+  const plan = planFor(request.method, request.headers.get("accept") ?? "");
+  if (plan === "passthrough") return transport.handleRequest(request);
+
+  // Replay the same request with a permissive Accept header, then give the
+  // client the media type it asked for.
   const body = await request.text();
   const headers = new Headers(request.headers);
   headers.set("accept", "application/json, text/event-stream");
@@ -243,6 +257,9 @@ async function handle(request: Request) {
     // A 401, a 406 or any other error passes through untouched.
     return streamed;
   }
+  // A client that asked for the stream only: hand it the stream untouched.
+  if (plan === "stream") return streamed;
+
   const message = singleMessageFromEventStream(await streamed.text());
   if (message === null) return streamed;
   return new Response(JSON.stringify(message), {
